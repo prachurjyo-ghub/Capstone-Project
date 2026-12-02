@@ -1,7 +1,7 @@
 # Admin operations frontend
 
-The admin frontend lives in `A_db`, uses port 3002 locally, and consumes the authoritative
-`/api/v1` contracts. It does not add or weaken backend permissions. See `A_db/README.md` for the
+The admin frontend lives in `adminend`, uses port 3002 locally, and consumes the authoritative
+`/api/v1` contracts. It does not add or weaken backend permissions. See `adminend/README.md` for the
 route/action map, startup steps and explicit UI/contract gaps.
 
 ## Core executable workflow
@@ -47,7 +47,7 @@ to their existing or minimal authorized contracts.
 
 ## Staging gate
 
-Run the `A_db` test/typecheck/lint/format/build commands, then use isolated records to check ADMIN and
+Run the `adminend` test/typecheck/lint/format/build commands, then use isolated records to check ADMIN and
 SUPER_ADMIN login, wrong-role denial, refresh/reload/multi-tab behavior, deep links, assignment,
 publication, order conversion, fulfillment, invoice/payment/payable recording, error conflicts,
 mobile navigation and light/dark/system themes. Browser verification is not satisfied by a build.

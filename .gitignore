@@ -60,3 +60,6 @@ uploads/
 *.sqlite-journal
 *.sqlite3-journal
 .neon
+
+# Local documentation scratch files
+tmp/

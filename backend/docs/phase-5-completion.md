@@ -57,7 +57,7 @@ but are not described as browser proof.
 
 ## Remaining operator gates
 
-This Phase 5 record predates the later `A_db` operations workspace. See
+This Phase 5 record predates the later `adminend` operations workspace. See
 `admin-operations-frontend.md` for its connected coverage and the operations that still remain
 API-only. SMS stays disabled. Provider smoke tests and live BullMQ tests remain incomplete until
 staging services are configured. Before

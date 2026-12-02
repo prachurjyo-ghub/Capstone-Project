@@ -8,8 +8,8 @@ transaction, or other Task 6 behavior.
 
 | Application                      | Default origin                 | Connected scope                                                       |
 | -------------------------------- | ------------------------------ | --------------------------------------------------------------------- |
-| Customer frontend (`C_frontend`) | `http://localhost:3000`        | Registration, login/logout, recovery, profile, addresses, vehicles    |
-| Supplier frontend (`S_db`)       | `http://localhost:3001`        | Login/logout, invitation acceptance, membership/business access state |
+| Customer frontend (`clientend`) | `http://localhost:3000`        | Registration, login/logout, recovery, profile, addresses, vehicles    |
+| Supplier frontend (`supplierend`)       | `http://localhost:3001`        | Login/logout, invitation acceptance, membership/business access state |
 | Backend (`backend`)              | `http://localhost:4000/api/v1` | Task 3–5 API                                                          |
 
 There is no admin frontend in this repository. Task 4 supplier-management and Task 5 admin

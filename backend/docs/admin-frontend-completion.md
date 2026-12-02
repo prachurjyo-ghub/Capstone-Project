@@ -2,7 +2,7 @@
 
 ## Delivered on 2026-10-22
 
-The `A_db` Next.js application is an authenticated graphite/charcoal/stone operations workspace
+The `adminend` Next.js application is an authenticated graphite/charcoal/stone operations workspace
 on port 3002. The dashboard now uses a compact subscription-aware KPI strip, real Asia/Dhaka
 date-bounded request/order activity, one unified oldest-first attention table, a subscription
 overview and meaningful audit activity without routine login/refresh noise.

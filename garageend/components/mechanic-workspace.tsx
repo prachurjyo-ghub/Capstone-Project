@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "r
 import { FiArrowRight, FiCamera, FiCheck, FiClipboard, FiClock, FiImage, FiPlus, FiTool, FiVideo, FiX } from "react-icons/fi";
 import { deleteEvidence, downloadEvidence, jobAction, uploadEvidence, useGarageWorkspace, type Evidence, type Finding, type Job, type Report } from "./workspace-state";
 import { MechanicProfile } from "./mechanic-profile";
+import { AiInspectionPanel } from "./inspection/ai-inspection-panel";
 import { mechanicTabs, Status, Workspace, type MechanicTab } from "./workspace";
 
 const emptyReport: Report = { summary: "", findings: [], evidence: [] };
@@ -12,7 +13,7 @@ function isOpen(job: Job) {
   return job.status === "Assigned" || job.status === "In progress";
 }
 
-function ReportEditor({ job, onSubmitted }: { job: Job; onSubmitted: () => void }) {
+function ReportEditor({ job, garageName, onSubmitted }: { job: Job; garageName: string; onSubmitted: () => void }) {
   const [draft, setDraft] = useState<Report | null>(null);
   const report = { ...(draft ?? job.report ?? emptyReport), evidence: job.report?.evidence ?? [] };
   const [message, setMessage] = useState("");
@@ -76,6 +77,25 @@ function ReportEditor({ job, onSubmitted }: { job: Job; onSubmitted: () => void 
     if (uploaded.result.kind === "photo") setPreviewUrl({ id: uploaded.result.id, url: URL.createObjectURL(file) });
   }
 
+  async function loadDemoImages() {
+    if (report.evidence.filter((file) => file.kind === "photo").length > 3) {
+      setFileError("Remove a photo to make room for the two demo images.");
+      return;
+    }
+    setUploading(true); setFileError(""); setMessage("Loading the licensed camera-simulation images…");
+    try {
+      for (const [path, name] of [["front-view.jpg", "demo-front-view.jpg"], ["tyre-closeup.jpg", "demo-tyre-closeup.jpg"]]) {
+        const response = await fetch(`/demo-inspection/${path}`);
+        if (!response.ok) throw new Error("A demo image could not be loaded.");
+        const file = new File([await response.blob()], name, { type: "image/jpeg" });
+        if (!await uploadEvidence(job.id, file)) throw new Error("A demo image could not be uploaded.");
+      }
+      setMessage("Two simulated camera images were uploaded. Run the real AI models below.");
+    } catch (error) {
+      setFileError(error instanceof Error ? error.message : "Demo images could not be loaded.");
+    } finally { setUploading(false); }
+  }
+
   async function persist(next: Job["status"]) {
     const summary = report.summary.trim();
     if (next === "Ready for review" && !summary) {
@@ -100,8 +120,9 @@ function ReportEditor({ job, onSubmitted }: { job: Job; onSubmitted: () => void 
 
   return (
     <article className="panel inspection" id="inspection-report" aria-labelledby="inspection-title">
+      <p className="print-report-title">PartsArc — Pre-Service Vehicle Inspection Report</p>
       <div className="inspection-top">
-        <div><p className="job-ref">{job.id} · {job.service}</p><h2 id="inspection-title">{job.vehicle}</h2><p className="muted">{job.registration}</p></div>
+        <div><p className="job-ref">{job.id} · {job.service}</p><h2 id="inspection-title">{job.vehicle}</h2><p className="muted">{job.registration}</p><p className="muted">{garageName}{job.aiInspection?.updatedAt ? ` · Inspection ${new Date(job.aiInspection.updatedAt).toLocaleString()}` : ""}</p></div>
         <Status status={job.status} />
       </div>
       <div className="concern"><span>Customer concern</span><p>{job.concern || "No concern added."}</p></div>
@@ -147,6 +168,7 @@ function ReportEditor({ job, onSubmitted }: { job: Job; onSubmitted: () => void 
                 <div className="upload-grid">
                   <button type="button" className="upload" disabled={uploading} onClick={() => photoInput.current?.click()}><FiCamera aria-hidden="true" /><span><strong>Add photo</strong><small>JPG or PNG · up to 5 MiB</small></span></button>
                   <button type="button" className="upload" disabled={uploading} onClick={() => clipInput.current?.click()}><FiVideo aria-hidden="true" /><span><strong>Add video clip</strong><small>MP4 · up to 30 MiB</small></span></button>
+                  <button type="button" className="upload" disabled={uploading} onClick={() => void loadDemoImages()}><FiImage aria-hidden="true" /><span><strong>Load Demo Images</strong><small>Camera Simulation Mode · two views of one vehicle</small></span></button>
                   <input ref={photoInput} type="file" accept="image/jpeg,image/png" aria-label="Choose inspection photo" hidden onChange={(event) => addEvidence(event, "photo")} />
                   <input ref={clipInput} type="file" accept="video/mp4" aria-label="Choose inspection clip" hidden onChange={(event) => addEvidence(event, "clip")} />
                 </div>
@@ -172,6 +194,8 @@ function ReportEditor({ job, onSubmitted }: { job: Job; onSubmitted: () => void 
             </>
           ) : <p className="muted">You can submit a text report for this job.</p>}
         </section>
+
+        {job.consent && <AiInspectionPanel job={job} editable={editable} />}
 
         <div className="inspection-footer">
           {message && <p className={report.summary.trim() ? "success-text" : "form-error"} role="status">{report.summary.trim() && <FiCheck aria-hidden="true" />}{message}</p>}
@@ -255,7 +279,7 @@ export function MechanicWorkspace() {
               </ul>
               {!visibleJobs.length && <p className="empty-state">No jobs in this view.</p>}
             </section>
-            {selectedJob && <ReportEditor key={selectedJob.id} job={selectedJob} onSubmitted={() => setShowClosed(true)} />}
+            {selectedJob && <ReportEditor key={selectedJob.id} job={selectedJob} garageName={profile.name} onSubmitted={() => setShowClosed(true)} />}
           </div>
         </>
       )}

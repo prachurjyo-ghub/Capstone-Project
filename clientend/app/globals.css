@@ -125,3 +125,11 @@ html[data-theme='dark'] .dark-error { background: #49242a; border-color: #b65e68
   .request-part-card { padding: 22px; }
 }
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; } }
+@media print {
+  .customer-header, footer, .garage-report-print-button, .garage-report-card button { display: none !important; }
+  .garage-report-card:not([data-print-active]) { display: none !important; }
+  .garage-report-card[data-print-active] { display: block !important; border: 0 !important; box-shadow: none !important; padding: 0 !important; color: #111 !important; }
+  .garage-report-print-title { display: block !important; font-size: 18pt; font-weight: 800; margin-bottom: 12pt; }
+  #main-content { max-width: none !important; padding: 0 !important; }
+  body { background: #fff !important; color: #111 !important; }
+}

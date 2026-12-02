@@ -32,7 +32,7 @@ Next.js App Router frontend for the PartsArc supplier workspace. Recreated from 
 ## Run locally
 
 ```bash
-cd S_db
+cd supplierend
 npm install
 npm run dev
 ```

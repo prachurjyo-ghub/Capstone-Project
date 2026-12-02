@@ -2656,6 +2656,7 @@ model GarageJob {
   status            GarageJobStatus @default(UNASSIGNED)
   version           Int             @default(0)
   report            Json?
+  aiInspection      Json?
   quotation         Json?
   evidenceRequested Boolean         @default(false)
   createdAt         DateTime        @default(now())

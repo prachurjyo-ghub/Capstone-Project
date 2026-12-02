@@ -1,10 +1,25 @@
-# Parts Ark Capstone Project
+# PartsArc
 
-Parts Ark coordinates automotive-parts sourcing across a customer storefront, a supplier portal, and an admin workspace. This university edition runs locally with one API and one PostgreSQL database. Part 1 contains the API and storefront. Part 2 adds the two operational portals through the [teammate handoff](README-TEAMMATE.md).
+PartsArc connects automotive-parts sourcing, supplier commerce, operations, garage inspections, and customer reports. The project has four Next.js interfaces, one Express API, one PostgreSQL database, and a private Python service for real vehicle-image inference.
+
+## Project structure
+
+| Directory | Responsibility |
+| --- | --- |
+| `clientend/` | Customer storefront, vehicle records, garage finder, and shared reports |
+| `supplierend/` | Supplier portal |
+| `adminend/` | Administrator workspace and garage provisioning |
+| `garageend/` | Garage owner and mechanic workspace; inspection UI lives in `components/inspection/` |
+| `backend/` | Express API, Prisma schema, migrations, authorization, and private evidence storage |
+| `aiservice/` | Python package in `src/partsarc_ai/`, with separate `scripts/`, `tests/`, and attributed demo assets |
+| `docs/` | Architecture and workflow documentation |
+
+The top-level application folders are named by their role so each portal and service is easy to find.
 
 ## Requirements
 
 - Node.js 22.23.2 and npm
+- Python 3.11 for AI inference
 - Docker with Docker Compose, or local PostgreSQL 17 and Redis 8
 - A browser and Git
 
@@ -30,7 +45,7 @@ Run these commands from `backend`:
 ```sh
 npm run db:migrate
 npm run db:generate
-npm run dev
+AI_INSPECTION_ENABLED=true npm run dev
 ```
 
 In a second terminal, also from `backend`, run `npm run worker:dev`. Verify the API, database, Redis and worker at `http://localhost:4000/api/v1/health/readiness`.
@@ -41,28 +56,41 @@ Each portal runs in its own terminal. Copy its `.env.example` to `.env.local` an
 
 | Portal | Directory | Start command | Local URL |
 | --- | --- | --- | --- |
-| Customer | `C_frontend` | `npm run dev -- -H localhost` | `http://localhost:3000` |
-| Supplier | `S_db` | `npm run dev -- -H localhost -p 3001` | `http://localhost:3001` |
-| Admin | `A_db` | `npm run dev -- -H localhost` | `http://localhost:3002` |
-| Garage owner and mechanic | `G_db` | `npm run dev -- -H localhost` | `http://localhost:3003/login` |
+| Customer | `clientend` | `npm run dev -- -H localhost` | `http://localhost:3000` |
+| Supplier | `supplierend` | `npm run dev -- -H localhost -p 3001` | `http://localhost:3001` |
+| Admin | `adminend` | `npm run dev -- -H localhost` | `http://localhost:3002` |
+| Garage owner and mechanic | `garageend` | `npm run dev -- -H localhost` | `http://localhost:3003/login` |
+
+## Start AI inference
+
+From `aiservice`, create the ignored Python environment, install the free dependencies, download the pinned ONNX models, and start the private localhost service:
+
+```sh
+python3.11 -m venv .venv
+.venv/bin/pip install -r requirements-dev.txt
+PYTHONPATH=src .venv/bin/python scripts/download_models.py damage parts tyres
+PYTHONPATH=src .venv/bin/uvicorn partsarc_ai.api:app --host 127.0.0.1 --port 8001
+```
+
+The backend reaches FastAPI through `AI_SERVICE_URL=http://127.0.0.1:8001`. Model weights stay in the ignored `.local/ai-models` cache. See the [AI vehicle inspection guide](docs/AI_VEHICLE_INSPECTION.md) for model attribution, tests, report review, and deployment boundaries.
 
 ## Accounts and assets
 
-The migrations initialize the schema. Create demonstration data later through the application. You can register a customer immediately. To provision the first admin from `backend`, supply a local `ADMIN_EMAIL`, `ADMIN_NAME`, and `ADMIN_PASSWORD` through your shell environment and run `node --env-file=.env --import tsx scripts/provision-admin.ts`. Use a password of at least 12 characters containing uppercase, lowercase, and a number. After Part 2, sign in to the admin portal to onboard a supplier and create catalogue data.
+The migrations initialize the schema. Create demonstration data through the application. You can register a customer immediately. To provision the first admin from `backend`, supply a local `ADMIN_EMAIL`, `ADMIN_NAME`, and `ADMIN_PASSWORD` through your shell environment and run `node --env-file=.env --import tsx scripts/provision-admin.ts`. Use a password of at least 12 characters containing uppercase, lowercase, and a number. Sign in to the admin portal to onboard suppliers, create catalogue data, and provision garages.
 
-- Keep storefront assets under [`C_frontend/public/assets`](C_frontend/public/assets). The app serves them at `/assets/...`, which is the format accepted by catalogue image fields. The storefront retains the existing asset credits.
+- Keep storefront assets under [`clientend/public/assets`](clientend/public/assets). The app serves them at `/assets/...`, which is the format accepted by catalogue image fields. The storefront retains the existing asset credits.
 - Customer photos and message attachments are stored in `backend/.local/request-attachments`. Supplier listing uploads use `backend/.local/request-attachments-listing-images`. Use the portal upload flows so the API maintains access rules and image approval.
 - Password reset and invitation links are written to `backend/.local/recovery-outbox`. The worker writes local notification deliveries to `backend/.local/notification-outbox`. Use test addresses such as `customer@example.test`.
 
 ### Garage inspection
 
-Admin creates the garage and owner under **Garages**. Share the temporary password privately. The owner signs in to `G_db`, changes the password, completes the public profile and creates mechanic accounts. Customers use **Garages** to search and **Garage Reports** on their account dashboard for reports shared with them. The owner must enter an existing customer's account email when creating a job.
+Admin creates the garage and owner under **Garages**. Share the temporary password privately. The owner signs in to `garageend`, changes the password, completes the public profile and creates mechanic accounts. Customers use **Garages** to search and **Garage Reports** on their account dashboard for reports shared with them. The owner must enter an existing customer's account email when creating a job.
 
-Inspection media is stored privately in `backend/.local/request-attachments-garage-evidence` by default. Customers can download specific files after the owner shares them in response to a request. Keep this directory with the local database if you need to restore reports with their original evidence. See [Garage inspection workflow](docs/garage-inspection.md).
+Inspection media is stored privately in `backend/.local/request-attachments-garage-evidence` by default. Assigned mechanics can run real damage, parts, and tyre inference on consented photos, review the findings, and submit a report. Customers can download specific files after the owner shares them in response to a request. Keep this directory with the local database if you need to restore reports with their original evidence. See [Garage inspection workflow](docs/garage-inspection.md) and [AI vehicle inspection](docs/AI_VEHICLE_INSPECTION.md).
 
 ## Verify and stop
 
-Run `npm run build` and `npm run typecheck` in the API and each available portal. Check the customer landing page and bundled media, catalogue empty state, registration, sign-in, and submission of a request with a photo. The [handoff guide](README-TEAMMATE.md) covers full cross-portal acceptance after Part 2.
+Run `npm run build` and `npm run typecheck` in the API and each portal. Check customer and garage sign-in, a consented inspection upload, model inference, mechanic review, owner sharing, and customer report access. From `aiservice`, run `PYTHONPATH=src .venv/bin/python -m unittest discover -s tests -v` and `PYTHONPATH=src .venv/bin/python scripts/smoke_test.py`.
 
 For API integration tests, create and migrate a separate empty test database. For the default Compose configuration, run the following from the repository root, then enter `backend`:
 
@@ -74,7 +102,3 @@ npm test
 ```
 
 The test runner uses `TEST_DATABASE_URL` from `backend/.env`. Keep the test database distinct from your demo database. Stop the app processes with Ctrl+C and run `docker compose down` from the root to stop the services and retain their volumes.
-
-## Source and contributions
-
-The existing Parts Ark UI, business logic, migrations, tests, and bundled media were imported from revision `b6b9154`. The Capstone changes cover source packaging, local configuration, portal integration, and a Next.js 16.4.6 patch update for the university portal builds. Prachurjyo owns the shared local foundation and customer deliverable. Fardin owns the supplier and admin integration and end-to-end acceptance. Record the changes and checks each person actually completes in their pull requests.

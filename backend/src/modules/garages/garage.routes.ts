@@ -1,5 +1,5 @@
 import { randomBytes, randomUUID } from "node:crypto";
-import { mkdir, writeFile, unlink } from "node:fs/promises";
+import { mkdir, readFile, writeFile, unlink } from "node:fs/promises";
 import { resolve } from "node:path";
 import { AccountStatus, Prisma, UserRole, type GarageJobStatus, type PrismaClient } from "@prisma/client";
 import express, { Router, type NextFunction, type Request, type Response } from "express";
@@ -16,6 +16,7 @@ import { hashPassword, verifyPassword } from "../auth/password.js";
 import { validateRequestImage } from "../requests/image-validation.js";
 import { addCalendarMonths } from "../subscriptions/subscription.service.js";
 import * as schema from "./garage.schemas.js";
+import { aiReportFindings, aiSummary, associateParts, inferenceResult, inspectInput, parseAiInspection, reviewInput, type AiImage } from "./ai-inspection.js";
 
 const working = ["ASSIGNED", "DRAFT"];
 const reviewable = ["SUBMITTED", "SHARED"];
@@ -64,7 +65,7 @@ function jobView(job: ScopedJob, owner: boolean) {
   return {
     id: job.id, version: job.version, vehicle: job.vehicle, registration: job.registration,
     service: job.service, concern: job.concern, consent: !!job.consentAt, mechanicId: job.mechanicId ?? "",
-    status: status[job.status], report: job.report || job.evidence.length
+    status: status[job.status], aiInspection: job.aiInspection ?? null, report: job.report || job.evidence.length
       ? { summary: "", findings: [], ...jsonObject(job.report), evidence: job.evidence.map(evidenceView) }
       : undefined,
     ...(owner ? {
@@ -308,6 +309,21 @@ export function createGarageRoutes(database: PrismaClient, env: Env, auth: AuthS
     res.setHeader("Cache-Control", "private, no-store");
     successful(res, req, { profile, jobs: jobs.map((job) => jobView(job, owner)), mechanics: mechanics.map(mechanicView), finance, identity: mechanicView(member) });
   });
+  router.get("/garage/ai/models", authenticate, garageOnly, async (req, res) => {
+    await access(req);
+    if (!env.AI_INSPECTION_ENABLED) return successful(res, req, { enabled: false, models: [] });
+    try {
+      const response = await fetch(new URL("/models", env.AI_SERVICE_URL), {
+        headers: env.AI_SERVICE_TOKEN ? { "x-ai-service-token": env.AI_SERVICE_TOKEN } : undefined,
+        signal: AbortSignal.timeout(4000),
+      });
+      if (!response.ok) throw new Error("AI service unavailable");
+      const body = await response.json() as { models?: unknown };
+      successful(res, req, { enabled: true, models: body.models ?? [] });
+    } catch {
+      successful(res, req, { enabled: true, models: [], warning: "AI service is unavailable" });
+    }
+  });
   router.put("/garage/profile", authenticate, garageOnly, async (req, res) => {
     const member = await access(req, true);
     const profile = schema.garageProfile.parse(req.body);
@@ -382,7 +398,11 @@ export function createGarageRoutes(database: PrismaClient, env: Env, auth: AuthS
         const photoIds = new Set(job.evidence.filter((file) => file.mimeType !== "video/mp4").map((file) => file.id));
         if (input.report.findings.some((finding) => finding.evidenceIds?.some((fileId) => !photoIds.has(fileId))))
           return missing();
-        await changeJob(tx, job, { report: input.report, status: input.action === "submit" ? "SUBMITTED" : "DRAFT" });
+        const ai = parseAiInspection(job.aiInspection);
+        const autoReport = { summary: ai.summary, findings: aiReportFindings(ai.images) };
+        const customized = ai.reportCustomized || JSON.stringify(input.report) !== JSON.stringify(autoReport);
+        await changeJob(tx, job, { report: input.report, status: input.action === "submit" ? "SUBMITTED" : "DRAFT",
+          ...(job.aiInspection ? { aiInspection: { ...ai, reportCustomized: customized } as unknown as Prisma.InputJsonObject } : {}) });
         return;
       }
       if (!owner) return denied();
@@ -423,6 +443,9 @@ export function createGarageRoutes(database: PrismaClient, env: Env, auth: AuthS
       }
       if (!job.report) stale();
       if (input.action === "share" && job.status === "SHARED") stale();
+      const inspection = parseAiInspection(job.aiInspection);
+      if (input.action === "share" && inspection.images.some((image) => image.result.model !== "parts" && image.findings.some((finding) => finding.reviewStatus === "PENDING" && finding.label.toLowerCase() !== "good")))
+        fail("Review each AI finding before sharing the report", "AI_REVIEW_REQUIRED", 409);
       const evidenceIds = job.share?.revokedAt ? [] : job.share?.evidenceIds ?? [];
       const report = jsonObject(job.report);
       const findings = Array.isArray(report.findings) ? report.findings.map((finding) => {
@@ -430,7 +453,12 @@ export function createGarageRoutes(database: PrismaClient, env: Env, auth: AuthS
         return { component, issue, nextStep };
       }) : [];
       const share = {
-        report: { summary: report.summary, findings } as Prisma.InputJsonObject,
+        report: { summary: report.summary, findings,
+          aiFindings: inspection.images.flatMap((image) => image.findings
+            .filter((finding) => finding.reviewStatus === "CONFIRMED" || finding.reviewStatus === "CORRECTED")
+            .map((finding) => ({ label: finding.correctedLabel ?? finding.label, confidence: finding.confidence,
+              part: finding.part, reviewStatus: finding.reviewStatus, angle: image.angle, model: image.result.model }))),
+        } as Prisma.InputJsonObject,
         quotation: jsonObject(quotation).status === "Ready to hand over" ? jsonObject(quotation) as Prisma.InputJsonObject : Prisma.DbNull,
         evidenceIds, revokedAt: null, sharedAt: new Date(),
       };
@@ -494,6 +522,69 @@ export function createGarageRoutes(database: PrismaClient, env: Env, auth: AuthS
     const member = await access(req);
     const job = await findJob(req, member);
     fileResponse(res, next, job.evidence.find((item) => item.id === schema.id.parse(req.params.fileId)) ?? missing());
+  });
+
+  router.post("/garage/jobs/:jobId/ai-inspections/:fileId", authenticate, garageOnly, async (req, res) => {
+    if (!env.AI_INSPECTION_ENABLED) fail("AI inspection is disabled", "AI_INSPECTION_DISABLED", 503);
+    const member = await access(req);
+    const job = await findJob(req, member);
+    if (member.role !== "MECHANIC" || !job.consentAt || !working.includes(job.status)) return denied();
+    const fileId = schema.id.parse(req.params.fileId);
+    const file = job.evidence.find((entry) => entry.id === fileId && entry.mimeType !== "video/mp4") ?? missing();
+    const input = inspectInput.parse(req.body);
+    const data = await readFile(resolve(files, file.id)).catch(() => fail("Inspection photo is unavailable", "GARAGE_EVIDENCE_UNAVAILABLE", 404));
+    const form = new FormData();
+    form.set("image", new Blob([new Uint8Array(data)], { type: file.mimeType }), file.name);
+    form.set("angle", input.angle);
+    form.set("threshold", String(input.threshold));
+    let response: globalThis.Response;
+    try {
+      response = await fetch(new URL(`/inspect/${input.model}`, env.AI_SERVICE_URL), {
+        method: "POST", body: form,
+        headers: env.AI_SERVICE_TOKEN ? { "x-ai-service-token": env.AI_SERVICE_TOKEN } : undefined,
+        signal: AbortSignal.timeout(env.AI_SERVICE_TIMEOUT_MS),
+      });
+    } catch (error) {
+      fail(error instanceof Error && error.name === "TimeoutError" ? "AI inspection timed out" : "AI service is unavailable",
+        "AI_SERVICE_UNAVAILABLE", 503);
+    }
+    if (!response.ok) fail("AI inspection could not process this image", "AI_INFERENCE_FAILED", response.status === 400 ? 400 : 502);
+    const parsed = inferenceResult.safeParse(await response.json());
+    if (!parsed.success || parsed.data.model !== input.model || parsed.data.width < 1 || parsed.data.height < 1)
+      fail("AI service returned an invalid result", "AI_RESULT_INVALID", 502);
+    const result = parsed.data;
+    const { detections, ...metadata } = result;
+    const image: AiImage = { fileId, angle: input.angle, result: metadata,
+      findings: detections.map((detection) => ({ ...detection, reviewStatus: "PENDING" as const })) };
+    const previous = parseAiInspection(job.aiInspection);
+    const images = associateParts([...previous.images.filter((entry) => !(entry.fileId === fileId && entry.result.model === input.model)), image]);
+    const aiInspection = { images, summary: aiSummary(images), updatedAt: new Date().toISOString(), reportCustomized: previous.reportCustomized };
+    const currentReport = schema.inspectionReport.safeParse(job.report);
+    const report = previous.reportCustomized && currentReport.success ? currentReport.data
+      : { summary: aiInspection.summary, findings: aiReportFindings(images) };
+    await changeJob(database, job, { aiInspection: aiInspection as unknown as Prisma.InputJsonObject,
+      report: report as Prisma.InputJsonObject, status: "DRAFT" });
+    successful(res, req, aiInspection);
+  });
+
+  router.post("/garage/jobs/:jobId/ai-findings/review", authenticate, garageOnly, async (req, res) => {
+    const member = await access(req);
+    const job = await findJob(req, member);
+    if (member.role !== "MECHANIC" || !working.includes(job.status)) return denied();
+    const input = reviewInput.parse(req.body);
+    const aiInspection = parseAiInspection(job.aiInspection);
+    let matched = false;
+    const images = aiInspection.images.map((image) => ({ ...image, findings: image.findings.map((finding) => {
+      if (finding.id !== input.findingId) return finding;
+      matched = true;
+      return { ...finding, reviewStatus: input.action === "confirm" ? "CONFIRMED" as const : input.action === "reject" ? "REJECTED" as const : "CORRECTED" as const,
+        correctedLabel: input.action === "correct" ? input.label : undefined, mechanicNote: input.note };
+    }) }));
+    if (!matched) return missing();
+    const updated = { images, summary: aiSummary(images), updatedAt: new Date().toISOString(), reportCustomized: aiInspection.reportCustomized };
+    await changeJob(database, job, { aiInspection: updated as unknown as Prisma.InputJsonObject,
+      ...(!updated.reportCustomized ? { report: { summary: updated.summary, findings: aiReportFindings(images) } as Prisma.InputJsonObject } : {}) });
+    successful(res, req, updated);
   });
 
   router.post("/garage/ledger", authenticate, garageOnly, async (req, res) => {

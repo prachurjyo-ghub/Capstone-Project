@@ -10,15 +10,15 @@ Implementation plan for the local Parts Arc Capstone project. The first release 
 | Garage Owner Dashboard | [localhost:3003/owner](http://localhost:3003/owner) |
 | Mechanic Workspace | [localhost:3003/mechanic](http://localhost:3003/mechanic) |
 
-Run `npm ci` and `npm run dev -- -H localhost` in `C_frontend` and `G_db` in separate terminals. The finder uses sample listings. The owner and mechanic preview share browser-local jobs, profiles, ledger entries, quotations and report metadata. Credential reset produces a demo code. The customer search is the customer preview for this phase. Use sample details for the prototype.
+Run `npm ci` and `npm run dev -- -H localhost` in `clientend` and `garageend` in separate terminals. The finder uses sample listings. The owner and mechanic preview share browser-local jobs, profiles, ledger entries, quotations and report metadata. Credential reset produces a demo code. The customer search is the customer preview for this phase. Use sample details for the prototype.
 
 ## Decisions for the first release
 
 | Area | Proposed approach |
 | --- | --- |
 | Backend | Add garage and inspection modules to the existing Express API and PostgreSQL schema. Reuse the existing identity, session, API response and validation patterns. |
-| Frontends | Keep public search and shared reports in `C_frontend`. Add **Garages** to the existing `A_db`. Create `G_db` as its own Next.js app for the owner and mechanic, with a proposed local URL of `http://localhost:3003`. |
-| Provisioning | Admin creates the garage and its owner account, sets the access period and records a manually confirmed payment amount. The owner creates mechanic accounts and completes the public profile in `G_db`. |
+| Frontends | Keep public search and shared reports in `clientend`. Add **Garages** to the existing `adminend`. Create `garageend` as its own Next.js app for the owner and mechanic, with a proposed local URL of `http://localhost:3003`. |
+| Provisioning | Admin creates the garage and its owner account, sets the access period and records a manually confirmed payment amount. The owner creates mechanic accounts and completes the public profile in `garageend`. |
 | Garage discovery | Search one location area, one service and an optional garage type. Start with a small shared list of areas, types and services used by both the profile editor and search form. |
 | Vehicle intake | Start with walk-in intake. The customer finds the garage and calls or visits. The owner creates the inspection job when the car arrives. |
 | Evidence | Use photos first, then one short manually uploaded video clip per inspection. The mechanic records on an action camera, transfers or exports the clip, and chooses the file. Findings come from the mechanic and are reviewed by the owner. |
@@ -65,7 +65,7 @@ Brakes, diagnostics
 
 ## Admin garage management
 
-Add one **Garages** menu item in `A_db` at `/garages`, available to authorized admin and logistics operators through the existing admin permission model. Use one screen with **Create Garage** at the top and a list below. On phones, render each row as a card with the same actions.
+Add one **Garages** menu item in `adminend` at `/garages`, available to authorized admin and logistics operators through the existing admin permission model. Use one screen with **Create Garage** at the top and a list below. On phones, render each row as a card with the same actions.
 
 | Create Garage field | Requirement |
 | --- | --- |
@@ -83,7 +83,7 @@ Add one **Garages** menu item in `A_db` at `/garages`, available to authorized a
 
 ## Garage portal sign-in
 
-Build one sign-in screen in `G_db` with **Garage Owner** and **Mechanic** choices, then username and password. The API verifies the credentials, garage access and active membership, and confirms that the selected role matches the account. Open each role’s **Dashboard** after sign-in. Protect each workspace route and API action based on the confirmed membership. Garage sessions use a dedicated `garage` cookie namespace so they can coexist with the customer, supplier and admin sessions.
+Build one sign-in screen in `garageend` with **Garage Owner** and **Mechanic** choices, then username and password. The API verifies the credentials, garage access and active membership, and confirms that the selected role matches the account. Open each role’s **Dashboard** after sign-in. Protect each workspace route and API action based on the confirmed membership. Garage sessions use a dedicated `garage` cookie namespace so they can coexist with the customer, supplier and admin sessions.
 
 Owners can request password recovery from the sign-in page using their username and registered email. Admin reviews **Owner password requests** in **Garages**, issues a temporary password, and emails it to the registered address. Issuing the password closes the request and revokes existing sessions. The owner changes the temporary password at next sign-in. Mechanics request a reset from their garage owner.
 
@@ -142,7 +142,7 @@ Customer concern
 
 ## Backend and data boundaries
 
-Keep one Express API and one PostgreSQL database. Run `G_db` alongside the other frontends, add its local origin to CORS, and follow the established auth client, cookie and CSRF patterns. Use a dedicated garage identity type with the existing User, password and session infrastructure. Store Owner and Mechanic as garage membership roles and restrict garage credentials to the garage sign-in flow. The portal resolves usernames in its own namespace before authenticating the associated account. [Auth client](../backend/src/modules/auth/auth-client.ts) · [API router](../backend/src/routes/index.ts) · [Prisma schema](../backend/prisma/schema.prisma)
+Keep one Express API and one PostgreSQL database. Run `garageend` alongside the other frontends, add its local origin to CORS, and follow the established auth client, cookie and CSRF patterns. Use a dedicated garage identity type with the existing User, password and session infrastructure. Store Owner and Mechanic as garage membership roles and restrict garage credentials to the garage sign-in flow. The portal resolves usernames in its own namespace before authenticating the associated account. [Auth client](../backend/src/modules/auth/auth-client.ts) · [API router](../backend/src/routes/index.ts) · [Prisma schema](../backend/prisma/schema.prisma)
 
 | Record | Owns |
 | --- | --- |
@@ -153,7 +153,7 @@ Keep one Express API and one PostgreSQL database. Run `G_db` alongside the other
 | `InspectionEvidence` | Report, optional finding reference, file type, generated storage key, byte count and uploader |
 | `InspectionShare` | Job, owner, recipient account, customer-facing summary or selected findings, selected file IDs, share and revocation timestamps |
 
-Provision the garage, owner identity and membership in one admin operation. Create mechanic identities and memberships from `G_db` under the authenticated owner's garage. Keep one shared list of area, service and garage-type codes for the profile editor and the public search form. Persist reports in PostgreSQL and keep files in the ignored local storage directory.
+Provision the garage, owner identity and membership in one admin operation. Create mechanic identities and memberships from `garageend` under the authenticated owner's garage. Keep one shared list of area, service and garage-type codes for the profile editor and the public search form. Persist reports in PostgreSQL and keep files in the ignored local storage directory.
 
 Use additive migrations. Return only directory fields in public search and details. Check the garage access period, termination state, active membership and job assignment as applicable on every workspace operation, including requests from existing sessions. On customer report and evidence reads, verify that the share is active and belongs to the signed-in customer. Preserve customer access to explicitly shared evidence after garage expiry or termination. A mechanic submit locks the draft. An owner can return it for edits before publication. After sharing, keep the inspection findings fixed. The owner can send an updated quotation and manage requested evidence. Store the share and its selected items in one transaction.
 
@@ -170,10 +170,10 @@ Group routes around admin garage management, public garage search and detail, au
 
 | Timing | Work |
 | --- | --- |
-| Before Fardin's merge | A separate `feature/garage-inspections` branch can hold this plan, a static customer `/garages` search prototype, the `G_db` app shell and role-specific mock screens, and a sample action-camera export check. Start `A_db` edits after Part 2 lands. Leave shared auth, API routing and migrations for integration. |
+| Before Fardin's merge | A separate `feature/garage-inspections` branch can hold this plan, a static customer `/garages` search prototype, the `garageend` app shell and role-specific mock screens, and a sample action-camera export check. Start `adminend` edits after Part 2 lands. Leave shared auth, API routing and migrations for integration. |
 | After Fardin's merge | Update from Capstone's latest `main`. If the garage branch is local, rebase it. If it is already shared, merge `main` into it. Verify the three portals start against the existing local API before adding shared routing and migrations. |
-| First implementation slice | Admin creates a garage and owner, owner signs in to `G_db`, and a complete profile appears in customer search. Add expiry, termination and credential reset. |
-| Second implementation slice | Owner creates mechanic credentials, takes in a vehicle and assigns the job. The mechanic signs in to `G_db` and submits a text report. |
+| First implementation slice | Admin creates a garage and owner, owner signs in to `garageend`, and a complete profile appears in customer search. Add expiry, termination and credential reset. |
+| Second implementation slice | Owner creates mechanic credentials, takes in a vehicle and assigns the job. The mechanic signs in to `garageend` and submits a text report. |
 | Third implementation slice | Private photos, report review and selective customer sharing. Add the short video upload and retry after the photo flow passes, then verify revocation. |
 
 Merge the garage feature after the Part 2 integration, local migration and regression checks pass. Keep the existing Parts Ark repository and production services outside this workflow.

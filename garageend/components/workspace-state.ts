@@ -6,6 +6,10 @@ export type JobStatus = "Unassigned" | "Assigned" | "In progress" | "Ready for r
 export type Finding = { component: string; issue: string; nextStep: string; evidenceIds?: string[] };
 export type Evidence = { id: string; name: string; kind: "photo" | "clip"; size: number };
 export type Report = { summary: string; findings: Finding[]; evidence: Evidence[] };
+export type AiFinding = { id: string; label: string; confidence: number; box: [number, number, number, number]; polygon: [number, number][]; part: string | null; reviewStatus: "PENDING" | "CONFIRMED" | "REJECTED" | "CORRECTED"; correctedLabel?: string; mechanicNote?: string };
+export type AiImage = { fileId: string; angle: string; result: { model: "damage" | "parts" | "tyres"; modelRevision: string; modelVersion: string; width: number; height: number; durationMs: number; threshold: number }; findings: AiFinding[] };
+export type AiInspection = { images: AiImage[]; summary: string; updatedAt: string };
+export type AiModel = { name: "damage" | "parts" | "tyres"; available: boolean; loaded: boolean; capability: string; revision: string };
 export type PartsAvailability = "Customer supplies parts" | "Can source on request" | "Availability to be confirmed";
 export type Quotation = { labour: number; parts: string[]; availability: PartsAvailability; note: string; status: "Draft" | "Ready to hand over" };
 export type FinanceEntry = { id: string; kind: "Revenue" | "Expense"; amount: number; description: string; date: string };
@@ -21,6 +25,7 @@ export type Job = {
   status: JobStatus;
   consent: boolean;
   report?: Report;
+  aiInspection?: AiInspection | null;
   sharedEvidence?: string[];
   quotation?: Quotation;
   evidenceRequested?: boolean;
@@ -175,6 +180,20 @@ export async function downloadEvidence(id: string, evidence: Evidence) {
     message = error instanceof Error ? error.message : "Could not download evidence.";
     notify();
   }
+}
+export async function evidenceObjectUrl(id: string, fileId: string) {
+  const response = await request(jobPath(id) + "/evidence/" + encodeURIComponent(fileId));
+  if (!response.ok) await responseData(response);
+  return URL.createObjectURL(await response.blob());
+}
+export function aiModels() {
+  return api<{ enabled: boolean; models: AiModel[]; warning?: string }>("/garage/ai/models");
+}
+export function inspectEvidence(id: string, fileId: string, model: AiModel["name"], angle: string) {
+  return mutate<AiInspection>(jobPath(id) + "/ai-inspections/" + encodeURIComponent(fileId), json("POST", { model, angle, threshold: 0.30 }));
+}
+export function reviewAiFinding(id: string, findingId: string, action: "confirm" | "reject" | "correct", label?: string) {
+  return mutate<AiInspection>(jobPath(id) + "/ai-findings/review", json("POST", { findingId, action, ...(label ? { label } : {}) }));
 }
 type MemberInput = Pick<Mechanic, "name" | "email" | "username">;
 export function saveMechanic(value: MemberInput, member: Pick<Mechanic, "id" | "active">) {

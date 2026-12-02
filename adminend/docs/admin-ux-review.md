@@ -5,12 +5,12 @@ Use this checklist from the feature branch without deploying it.
 ## Start the review build
 
 ```bash
-cd A_db
+cd adminend
 npm install
 npm run dev
 ```
 
-Open `http://localhost:3002/login` and sign in with the controlled admin account from the ignored `CREDENTIALS.md` file. Keep the API configured through `A_db/.env.local`.
+Open `http://localhost:3002/login` and sign in with the controlled admin account from the ignored `CREDENTIALS.md` file. Keep the API configured through `adminend/.env.local`.
 
 Review at desktop width first, then repeat the list/detail screens at approximately 390 px width. Dialogs should remain within the viewport and tables should scroll horizontally without moving the entire page.
 

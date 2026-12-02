@@ -2,7 +2,7 @@
 
 ## Baseline
 
-The Supplier Portal is a Next.js application in `S_db`. It already uses the shared
+The Supplier Portal is a Next.js application in `supplierend`. It already uses the shared
 cookie/bearer authentication flow, resolves an active `SupplierUser` membership, and sends
 `X-Business-Id` for supplier-scoped API calls. The portal has responsive shared panels,
 tables, dialogs, drawers, status badges, loading skeletons, dark mode, notifications, and a

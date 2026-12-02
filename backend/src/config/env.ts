@@ -60,6 +60,10 @@ const envSchema = z
     PASSWORD_RESET_URL_BASE: z.string().url(),
     RECOVERY_OUTBOX_DIR: z.string().min(1).default(".local/recovery-outbox"),
     REQUEST_ATTACHMENT_DIR: z.string().min(1).default(".local/request-attachments"),
+    AI_INSPECTION_ENABLED: z.enum(["true", "false"]).default("false").transform((value) => value === "true"),
+    AI_SERVICE_URL: z.string().url().default("http://127.0.0.1:8001"),
+    AI_SERVICE_TIMEOUT_MS: z.coerce.number().int().min(1000).max(180000).default(120000),
+    AI_SERVICE_TOKEN: z.string().optional(),
     NOTIFICATION_OUTBOX_DIR: z.string().min(1).default(".local/notification-outbox"),
     NOTIFICATION_EMAIL_ENABLED: z
       .enum(["true", "false"])
