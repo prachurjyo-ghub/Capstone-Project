@@ -97,12 +97,15 @@ function validatePhoto(value: string | null | undefined) {
 }
 
 async function createMember(
-  tx: Prisma.TransactionClient, garageId: string, input: { name: string; email?: string; username: string },
+  tx: Prisma.TransactionClient, garageId: string, input: { name: string; email?: string; username?: string },
   role: "OWNER" | "MECHANIC", passwordHash: string,
 ) {
+  const emailLogin = input.username?.includes("@");
+  const username = emailLogin ? undefined : input.username;
+  const email = emailLogin ? input.username : input.email;
   return tx.garageMembership.create({
-    data: { garage: { connect: { id: garageId } }, role, username: input.username, user: { create: {
-      fullName: input.name, email: input.email || usernameOnlyEmail(), passwordHash, role: UserRole.GARAGE_USER,
+    data: { garage: { connect: { id: garageId } }, role, username: username ?? `garage-${randomBytes(8).toString("hex")}`, user: { create: {
+      fullName: input.name, email: email || usernameOnlyEmail(), passwordHash, role: UserRole.GARAGE_USER,
       accountStatus: AccountStatus.ACTIVE,
     } } },
     include: identityFields,
@@ -205,7 +208,7 @@ export function createGarageRoutes(database: PrismaClient, env: Env, auth: AuthS
       const slug = input.garageName.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 65);
       const garage = await tx.garage.create({ data: { name: input.garageName, contactPhone: input.contactPhone,
         slug: `${slug || "garage"}-${randomBytes(5).toString("hex")}`, endsAt: addCalendarMonths(new Date(), input.months), amount: input.amount } });
-      await createMember(tx, garage.id, { ...input, username: input.username ?? `garage-${randomBytes(8).toString("hex")}` }, "OWNER", passwordHash);
+      await createMember(tx, garage.id, input, "OWNER", passwordHash);
       await recordAudit(tx, { actorUserId: req.auth!.id, requestId: req.requestId, entityType: "GARAGE", entityId: garage.id, action: "GARAGE_CREATED" });
       return garage.id;
     }));

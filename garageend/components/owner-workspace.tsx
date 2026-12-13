@@ -142,18 +142,18 @@ export function OwnerWorkspace() {
     try {
       if (modal === "mechanic") {
         const username = field("username").toLowerCase();
-        if (!/^[a-z0-9_.-]+$/.test(username)) {
-          setFormError("Use letters, numbers, dots, underscores or hyphens for the username.");
+        if ((editing || !username.includes("@")) && !/^[a-z0-9_.-]{3,64}$/.test(username)) {
+          setFormError("Use 3–64 letters, numbers, dots, underscores or hyphens for the username.");
           return;
         }
-        if (mechanics.some((mechanic) => mechanic.username === username && mechanic.id !== editing?.id)) {
-          setFormError("This username is already used in your garage.");
+        if (mechanics.some((mechanic) => (mechanic.username === username || (!editing && mechanic.email === username)) && mechanic.id !== editing?.id)) {
+          setFormError("This sign-in is already used in your garage.");
           return;
         }
         const input = { name: field("name"), username, ...(editing ? { email: field("email") } : {}) };
         const result = editing
-          ? await saveMechanic(input, editing)
-          : await createMechanic({ ...input, password: field("password") });
+          ? await saveMechanic(input, editing, setFormError)
+          : await createMechanic({ ...input, password: String(data.get("password") ?? "") }, setFormError);
         if (!result) return;
       } else {
         const mechanicId = field("mechanic");
@@ -285,9 +285,9 @@ export function OwnerWorkspace() {
           ) : (
             <>
               <label>Full name<input name="name" required defaultValue={editing?.name} /></label>
-              <label>Username<input name="username" required defaultValue={editing?.username} /></label>
+              <label>{editing ? "Username" : "Username or email"}<input name="username" autoCapitalize="none" spellCheck={false} required maxLength={editing ? 64 : 254} defaultValue={editing?.username} /></label>
               {editing && <label>Email (optional)<input name="email" type="email" defaultValue={editing.email} /></label>}
-              {!editing && <label>Password <small className="muted">4 to 6 digits</small><input name="password" type="password" autoComplete="new-password" inputMode="numeric" pattern="[0-9]{4,6}" maxLength={6} required /></label>}
+              {!editing && <label>Password <small className="muted">Up to 6 characters</small><input name="password" type="password" autoComplete="new-password" maxLength={6} required /></label>}
             </>
           )}
           {formError && <p className="form-error" role="alert">{formError}</p>}

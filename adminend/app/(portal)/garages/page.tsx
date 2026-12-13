@@ -25,7 +25,7 @@ function ResetPassword({ garageId, member }: { garageId: string; member: Member 
       endpoint={`/admin/garages/${garageId}/members/${member.id}/reset-password`}
       submit="Reset password"
       resetOnSuccess
-      fields={[{ name: "password", label: "New password (4 to 6 digits)", type: "password", required: true, inputMode: "numeric", pattern: "[0-9]{4,6}", maxLength: 6 }]}
+      fields={[{ name: "password", label: "New password (up to 6 characters)", type: "password", required: true, maxLength: 6 }]}
     />
   </FormDialog>;
 }
@@ -97,7 +97,7 @@ export default function GaragesPage() {
         )}
         <label className="label grid gap-1">Owner username<input className="field" name="username" autoComplete="username" minLength={3} maxLength={64} required /></label>
         <label className="label grid gap-1">Owner email (optional)<input className="field" name="email" type="email" /></label>
-        <label className="label grid gap-1">Owner password (4 to 6 digits)<input className="field" name="password" type="password" autoComplete="new-password" inputMode="numeric" pattern="[0-9]{4,6}" maxLength={6} required /></label>
+        <label className="label grid gap-1">Owner password (up to 6 characters)<input className="field" name="password" type="password" autoComplete="new-password" maxLength={6} required /></label>
         <label className="label grid gap-1">Access duration (months)<input className="field" name="months" type="number" min="1" max="120" defaultValue="1" required /></label>
         <label className="label grid gap-1">Amount received (BDT)<input className="field" name="amount" inputMode="decimal" /></label>
         <button className="self-end rounded-lg bg-primary px-4 py-2.5 font-semibold text-primary-foreground" type="submit" disabled={busy}>Save garage</button>

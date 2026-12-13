@@ -17,7 +17,7 @@ const email = (prefix: string) => `${prefix}-${fixture}@garage.test`;
 const username = (prefix: string) => `${prefix}-${fixture}`;
 const password = "AcceptancePassword123";
 const initialPassword = "091234";
-const newPassword = "0274";
+const newPassword = "aB@1";
 const storage = mkdtempSync(join(tmpdir(), "garage-test-"));
 const env = { ...loadEnv(), REQUEST_ATTACHMENT_DIR: join(storage, ".local", "attachments") };
 const app = createApp(env, createLogger());
@@ -114,10 +114,10 @@ describe("Garage inspection", () => {
     await garageLogin(shortLogin, "0042", "MECHANIC").expect(200);
 
     const created = await post("/garage/mechanics", owner).send({
-      email: email("mechanic"), username: username("mechanic"), name: "Garage Mechanic", password: initialPassword,
+      username: email("mechanic"), name: "Garage Mechanic", password: "aB%123",
     }).expect(201);
     const mechanicId: string = created.body.data.member.id;
-    const mechanic = await openWorkspace("mechanic", initialPassword, "MECHANIC");
+    const mechanic = await openWorkspace("mechanic", "aB%123", "MECHANIC");
     const newJob = await post("/garage/jobs", owner).send({
       customer: email("client"), vehicle: "Toyota Axio", registration: "DHAKA-10", service: "Brakes", concern: "Grinding",
     }).expect(201);
@@ -185,7 +185,7 @@ describe("Garage inspection", () => {
     const mechanicReset = `/admin/garages/${garage.garageId}/members/${mechanicId}/reset-password`;
     await post(ownerReset, client).send({ password: newPassword }).expect(403);
     await post(mechanicReset, owner).send({ password: newPassword }).expect(403);
-    await post(ownerReset, admin).send({ password: "123" }).expect(400);
+    await post(ownerReset, admin).send({ password: "" }).expect(400);
     await post(ownerReset, admin).send({ password: "1234567" }).expect(400);
     await post(ownerReset, admin).send({ password: newPassword }).expect(200);
     await get("/garage/workspace", owner).expect(401);

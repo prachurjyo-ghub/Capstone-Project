@@ -128,7 +128,7 @@ export async function loadWorkspace() {
   state = workspace;
   notify();
 }
-async function mutate<T>(path: string, init: RequestInit) {
+async function mutate<T>(path: string, init: RequestInit, onError?: (message: string) => void) {
   message = "";
   notify();
   try {
@@ -142,6 +142,7 @@ async function mutate<T>(path: string, init: RequestInit) {
     return { result };
   } catch (error) {
     message = error instanceof Error ? error.message : "Could not save the change.";
+    onError?.(message);
     notify();
     return null;
   }
@@ -188,12 +189,12 @@ export function reviewAiFinding(id: string, findingId: string, action: "confirm"
   return mutate<AiInspection>(jobPath(id) + "/ai-findings/review", json("POST", { findingId, action, ...(label ? { label } : {}) }));
 }
 type MemberInput = Pick<Mechanic, "name" | "username"> & { email?: string };
-export function saveMechanic(value: MemberInput, member: Pick<Mechanic, "id" | "active">) {
+export function saveMechanic(value: MemberInput, member: Pick<Mechanic, "id" | "active">, onError?: (message: string) => void) {
   const { name, email, username } = value;
-  return mutate("/garage/mechanics/" + encodeURIComponent(member.id), json("PUT", { name, email, username, active: member.active }));
+  return mutate("/garage/mechanics/" + encodeURIComponent(member.id), json("PUT", { name, email, username, active: member.active }), onError);
 }
-export function createMechanic(value: MemberInput & { password: string }) {
-  return mutate<{ member: Mechanic }>("/garage/mechanics", json("POST", value));
+export function createMechanic(value: MemberInput & { password: string }, onError: (message: string) => void) {
+  return mutate<{ member: Mechanic }>("/garage/mechanics", json("POST", value), onError);
 }
 export function saveMechanicProfile(profile: Pick<Mechanic, "name" | "email" | "phone" | "specialty" | "photo">) {
   return mutate("/garage/mechanic/profile", json("PUT", profile));

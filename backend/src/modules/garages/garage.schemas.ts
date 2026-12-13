@@ -7,16 +7,19 @@ export const garageServices = ["Diagnostics", "Brakes", "AC service", "Electrica
 const text = (limit: number) => z.string().trim().max(limit);
 const email = text(254).email().transform((value) => value.toLowerCase());
 export const usernameOnlyDomain = "@garage-login.invalid";
-const contactEmail = z.union([email.refine((value) => !value.endsWith(usernameOnlyDomain)), z.literal("")]).optional();
+const publicEmail = email.refine((value) => !value.endsWith(usernameOnlyDomain));
+const contactEmail = z.union([publicEmail, z.literal("")]).optional();
 const username = text(64).min(3).regex(/^[a-zA-Z0-9_.-]+$/).transform((value) => value.toLowerCase());
 const phone = text(24).regex(/^\+?[0-9][0-9 -]{6,20}$/);
 const money = z.number().int().min(0).max(2_000_000_000);
 export const id = z.string().uuid();
 export const credentials = z.object({ name: text(120).min(2), username, email: contactEmail }).strict();
-export const setPassword = z.object({ password: z.string().regex(/^[0-9]{4,6}$/, "Use 4 to 6 digits") }).strict();
-export const createMechanic = credentials.extend(setPassword.shape);
-export const createGarage = createMechanic.extend({
-  username: username.optional(),
+export const setPassword = z.object({ password: z.string().min(1, "Enter a password").max(6, "Use up to 6 characters") }).strict();
+const accountCreation = credentials.extend({
+  ...setPassword.shape, username: z.union([username, publicEmail]).optional(),
+});
+export const createMechanic = accountCreation.refine((value) => Boolean(value.username || value.email), "Enter a username or email");
+export const createGarage = accountCreation.extend({
   garageName: text(160).min(2), contactPhone: phone, months: z.number().int().min(1).max(120),
   amount: money.nullable().optional(),
 }).refine((value) => Boolean(value.username || value.email), "Enter an owner username or email");
