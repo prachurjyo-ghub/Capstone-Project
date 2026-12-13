@@ -401,9 +401,8 @@ export default function SupplierDetail({
                       { name: "phone", label: "Phone (E.164)" },
                       {
                         name: "temporaryPassword",
-                        label: "Password (6 to 8 digits)",
-                        inputMode: "numeric",
-                        pattern: "[0-9]{6,8}",
+                        label: "Password (6 to 8 characters)",
+                        pattern: "[^\\s]{6,8}",
                         maxLength: 8,
                         type: "password",
                         required: true,
@@ -478,9 +477,8 @@ export default function SupplierDetail({
                         fields={[
                           {
                             name: "temporaryPassword",
-                            label: "New password (6 to 8 digits)",
-                            inputMode: "numeric",
-                            pattern: "[0-9]{6,8}",
+                            label: "New password (6 to 8 characters)",
+                            pattern: "[^\\s]{6,8}",
                             maxLength: 8,
                             type: "password",
                             required: true,

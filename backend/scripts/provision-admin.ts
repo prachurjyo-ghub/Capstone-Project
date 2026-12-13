@@ -12,12 +12,12 @@ async function main() {
     );
   if (
     password.length < 12 ||
-    !/[a-z]/.test(password) ||
-    !/[A-Z]/.test(password) ||
+    password.length > 128 ||
+    !/[a-zA-Z]/.test(password) ||
     !/\d/.test(password)
   )
     throw new Error(
-      "ADMIN_PASSWORD must contain 12+ characters with uppercase, lowercase and a number",
+      "ADMIN_PASSWORD must contain 12 to 128 characters with a letter and a number",
     );
   const existing = await prisma.user.findUnique({
     where: { email },

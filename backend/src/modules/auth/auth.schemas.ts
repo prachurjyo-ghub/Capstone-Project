@@ -44,7 +44,7 @@ export const resetPasswordSchema = z
   })
   .strict();
 
-export const managedPasswordSchema = z.string().regex(/^[0-9]{6,8}$/, "Use 6 to 8 digits");
+export const managedPasswordSchema = z.string().regex(/^\S{6,8}$/, "Use 6 to 8 characters without spaces");
 
 export const changePasswordSchema = z
   .object({

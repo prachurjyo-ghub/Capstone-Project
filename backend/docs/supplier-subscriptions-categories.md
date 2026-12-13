@@ -19,7 +19,7 @@ and history are preserved for operations; nothing is silently cancelled or relea
 ## Admin onboarding
 
 - `POST /api/v1/admin/suppliers/:businessId/owner-account` creates the one initial owner with an
-  admin-entered password of 6 to 8 digits. Share it privately with the owner for sign-in.
+  admin-entered password of 6 to 8 characters without spaces. Share it privately with the owner for sign-in.
 - `POST /api/v1/admin/suppliers/:businessId/members/:membershipId/account-status` suspends or
   reactivates the individual account with a reason. Suspension revokes all of that user's refresh
   sessions and may affect their other memberships; it does not change business/subscription state.

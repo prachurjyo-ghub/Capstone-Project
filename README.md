@@ -76,7 +76,7 @@ The backend reaches FastAPI through `AI_SERVICE_URL=http://127.0.0.1:8001`. Mode
 
 ## Accounts and assets
 
-The migrations initialize the schema. Create demonstration data through the application. You can register a customer immediately. To provision the first admin from `backend`, supply a local `ADMIN_EMAIL`, `ADMIN_NAME`, and `ADMIN_PASSWORD` through your shell environment and run `node --env-file=.env --import tsx scripts/provision-admin.ts`. Use a password of at least 12 characters containing uppercase, lowercase, and a number. Sign in to the admin portal to onboard suppliers, create catalogue data, and provision garages.
+The migrations initialize the schema. Create demonstration data through the application. You can register a customer immediately. To provision the first admin from `backend`, supply a local `ADMIN_EMAIL`, `ADMIN_NAME`, and `ADMIN_PASSWORD` through your shell environment and run `node --env-file=.env --import tsx scripts/provision-admin.ts`. Use a password of 12 to 128 characters containing a letter and a number. Sign in to the admin portal to onboard suppliers, create catalogue data, and provision garages.
 
 - Keep storefront assets under [`clientend/public/assets`](clientend/public/assets). The app serves them at `/assets/...`, which is the format accepted by catalogue image fields. The storefront retains the existing asset credits.
 - Customer photos and message attachments are stored in `backend/.local/request-attachments`. Supplier listing uploads use `backend/.local/request-attachments-listing-images`. Use the portal upload flows so the API maintains access rules and image approval.
