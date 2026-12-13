@@ -20,6 +20,7 @@ export const orderListSchema = z.object({
   page: z.coerce.number().int().min(1).default(1),
   pageSize: z.coerce.number().int().min(1).max(100).default(20),
   status: z.nativeEnum(OrderStatus).optional(),
+  requestId: id.optional(),
   workflow: z
     .enum(["PENDING_CONFIRMATION", "IN_PROGRESS", "COMPLETED", "EXCEPTIONS"])
     .optional(),
@@ -47,6 +48,8 @@ export const supplierTransitionSchema = z
 export const adminTransitionSchema = z
   .object({
     toStatus: z.enum([
+      OrderStatus.SUPPLIER_PREPARING,
+      OrderStatus.READY_FOR_PICKUP,
       OrderStatus.PICKED_UP,
       OrderStatus.IN_DELIVERY,
       OrderStatus.DELIVERED,
@@ -58,6 +61,14 @@ export const adminTransitionSchema = z
     trackingReference: z.string().trim().min(2).max(120).nullable().optional(),
     pickupLocationId: id.nullable().optional(),
     scheduledPickupAt: date.nullable().optional(),
+  })
+  .strict();
+
+export const sendOrderOfferSchema = z
+  .object({
+    deliveryCharge: z
+      .string()
+      .regex(/^\d{1,8}(\.\d{1,2})?$/, "Enter a delivery charge in BDT"),
   })
   .strict();
 

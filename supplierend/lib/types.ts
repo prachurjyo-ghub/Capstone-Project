@@ -18,7 +18,8 @@ export interface SourcingRequest {
   id: string;
   requestNumber?: string;
   requestId?: string;
-  requestItemId?: string;
+  items?: Array<{ id: string; description: string; quantity: number }>;
+  responseDeadlineAt?: string | null;
   part: string;
   vehicle: string;
   location: string;
@@ -60,6 +61,8 @@ export interface Quotation {
 
 export type FulfillmentStatus =
   | "PENDING_SUPPLIER_CONFIRMATION"
+  | "AWAITING_OPERATIONS_OFFER"
+  | "AWAITING_CUSTOMER_CONFIRMATION"
   | "CONFIRMED"
   | "SUPPLIER_PREPARING"
   | "READY_FOR_PICKUP"
@@ -182,7 +185,7 @@ export interface FixedPurchaseRequest {
     unitPrice: string;
     listingClassification: "NEW_GENUINE" | "NEW_AFTERMARKET" | null;
   } | null;
-  orders: Array<{ id: string; orderNumber: string; status: string }>;
+  orders: Array<{ id: string; orderNumber: string; status: string; supplierAvailabilityConfirmedAt: string | null }>;
   commissionRequirement: {
     requiredCredit: string | null;
     availableCredit: string;
@@ -377,12 +380,6 @@ export interface QuoteFormPayload {
   validUntil?: string;
   compatibility?: string;
   supplierNotes?: string;
-}
-
-export interface QuotePayload extends QuoteFormPayload {
-  requestId: string;
-  requestItemId: string;
-  part: string;
 }
 
 export interface DashboardMetrics {

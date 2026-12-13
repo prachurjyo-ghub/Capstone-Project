@@ -1,6 +1,7 @@
 "use client";
 /* eslint-disable @next/next/no-location-assign-relative-destination */
 
+import Link from "next/link";
 import { use, useMemo, useState } from "react";
 import { Download, ShieldAlert } from "lucide-react";
 import { toast } from "sonner";
@@ -76,69 +77,245 @@ export default function RequestWorkspace({
     );
   const row = request.data;
   return (
-    <div className="space-y-8">
+    <div className="max-w-4xl space-y-5">
       <PageHeader
         eyebrow="SOURCING WORKSPACE"
         title={shown(row.requestNumber)}
-        description="Review requirements, distribute to eligible suppliers, compare immutable quotation revisions and publish an exact customer-facing commercial snapshot."
-        action={<Status value={shown(row.status)} />}
-      />
-      <section className="grid gap-4 xl:grid-cols-[1.6fr_1fr]">
-        <div className="panel p-5">
-          <h2 className="section-title">Request requirements</h2>
-          <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
-            <Fact
-              label="Request type"
-              value={shown(row.requestType).replaceAll("_", " ")}
-            />
-            <Fact
-              label="Credit eligibility"
-              value={shown(row.creditStatus).replaceAll("_", " ")}
-            />
-            <Fact label="Priority" value={shown(row.urgency ?? row.priority)} />
-            <Fact label="Needed by" value={formatDhaka(row.neededByAt)} />
-            <Fact label="Created" value={formatDhaka(row.createdAt)} />
+        description="Review the request and open supplier offers."
+        action={
+          <div className="flex items-center gap-3">
+            <Status value={shown(row.status)} />
+            <Link
+              href={`/orders?requestId=${encodeURIComponent(id)}`}
+              className="rounded-xl bg-foreground px-4 py-2 text-sm font-bold text-background"
+            >
+              Open offers & orders
+            </Link>
           </div>
-          {row.listing && (
-            <div className="mt-4 rounded-xl border bg-muted/30 p-4">
-              <b>{shown((row.listing as Json).product?.name)}</b>
-              <p className="mt-1 text-sm text-muted-foreground">
-                {shown((row.listing as Json).listingClassification).replaceAll(
-                  "_",
-                  " ",
-                )}{" "}
-                · {formatBdt((row.listing as Json).unitPrice)} · Supplier{" "}
-                {shown((row.targetBusiness as Json | undefined)?.displayName)}
+        }
+      />
+      <section className="panel p-5 sm:p-6">
+        <h2 className="section-title">Requested parts</h2>
+        <ul className="mt-3 divide-y">
+          {array(row.items).map((item) => (
+            <li
+              className="flex justify-between gap-4 py-2.5 text-sm"
+              key={shown(item.id)}
+            >
+              <span className="font-medium">
+                {shown(item.description ?? item.partName)}
+              </span>
+              <span className="shrink-0 text-muted-foreground">
+                Qty {shown(item.quantity)}
+              </span>
+            </li>
+          ))}
+        </ul>
+        <p className="mt-3 text-sm text-muted-foreground">
+          {row.targetBusiness?.displayName
+            ? `Assigned to ${shown(row.targetBusiness.displayName)}`
+            : assignmentRows.length
+              ? `Assigned to ${assignmentRows.length} ${assignmentRows.length === 1 ? "supplier" : "suppliers"}`
+              : "Waiting for supplier assignment"}
+        </p>
+      </section>
+      <details className="panel p-5">
+        <summary className="cursor-pointer font-bold">
+          Supplier assignments
+        </summary>
+        <div className="mt-5 space-y-5">
+          <section className="grid gap-5 xl:grid-cols-[1.5fr_1fr]">
+            <div className="panel p-5">
+              <h2 className="section-title">Suggested suppliers</h2>
+              <p className="help">
+                Suggestions are deterministic and read-only. Missing inventory
+                lowers confidence but does not disqualify a sourcing supplier.
+              </p>
+              {suggestions.error && <ErrorBox message={suggestions.error} />}
+              <div className="mt-4 grid gap-3">
+                {(suggestions.data?.suggestions ?? []).map((supplier) => (
+                  <label
+                    key={shown((supplier.business as Json)?.id)}
+                    className="flex cursor-pointer items-start gap-3 rounded-xl border p-4"
+                  >
+                    <input
+                      className="mt-1"
+                      type="checkbox"
+                      checked={selected.includes(
+                        shown((supplier.business as Json)?.id),
+                      )}
+                      onChange={(event) =>
+                        setSelected((current) =>
+                          event.target.checked
+                            ? [
+                                ...current,
+                                shown((supplier.business as Json)?.id),
+                              ]
+                            : current.filter(
+                                (item) =>
+                                  item !==
+                                  shown((supplier.business as Json)?.id),
+                              ),
+                        )
+                      }
+                    />
+                    <div className="flex-1">
+                      <b>{shown((supplier.business as Json)?.displayName)}</b>
+                      <p className="text-sm text-muted-foreground">
+                        {shown(supplier.explanation ?? supplier.reason)}
+                      </p>
+                      <div className="mt-2 flex flex-wrap gap-2">
+                        {array(supplier.reasons).map((reason, index) => (
+                          <Badge key={index}>
+                            {shown(reason.label ?? reason)}
+                          </Badge>
+                        ))}
+                      </div>
+                    </div>
+                    <b>{shown(supplier.score)}</b>
+                  </label>
+                ))}
+                {!suggestions.loading &&
+                  !suggestions.data?.suggestions.length && (
+                    <Empty label="No eligible suppliers found" />
+                  )}
+              </div>
+            </div>
+            <div className="panel p-5">
+              <h2 className="section-title">Create assignments</h2>
+              <ActionForm
+                endpoint={`/admin/requests/${id}/assignments`}
+                submit="Assign selected suppliers"
+                confirm={`Assign ${selected.length} supplier(s)?`}
+                fields={[
+                  {
+                    name: "responseDeadlineAt",
+                    label: "Future response deadline",
+                    type: "datetime-local",
+                    required: true,
+                  },
+                  {
+                    name: "overrideReason",
+                    label:
+                      "Mismatch override reason (applies to selected suppliers)",
+                    type: "textarea",
+                    placeholder:
+                      "Required only when overriding a category/location mismatch",
+                  },
+                ]}
+                transform={(values) => ({
+                  responseDeadlineAt: new Date(
+                    values.responseDeadlineAt,
+                  ).toISOString(),
+                  suppliers: selected.map((businessId) => ({
+                    businessId,
+                    ...(values.overrideReason
+                      ? { overrideReason: values.overrideReason }
+                      : {}),
+                  })),
+                })}
+                onDone={reloadAll}
+              />
+              <p className="help mt-3">
+                Inactive or closed businesses can never be overridden.
               </p>
             </div>
-          )}
-          <div className="mt-5 grid gap-3">
-            {array(row.items).map((item) => (
-              <div className="rounded-xl border p-4" key={shown(item.id)}>
-                <div className="flex justify-between gap-4">
+          </section>
+          <section className="panel p-5">
+            <h2 className="section-title">Assignments</h2>
+            <div className="mt-4 grid gap-3">
+              {assignmentRows.map((assignment) => (
+                <div
+                  key={shown(assignment.id)}
+                  className="grid gap-3 rounded-xl border p-4 lg:grid-cols-[1fr_auto]"
+                >
                   <div>
                     <b>
-                      #{shown(item.lineNumber)} ·{" "}
-                      {shown(item.description ?? item.partName)}
+                      {shown(
+                        (assignment.business as Json | undefined)
+                          ?.displayName ??
+                          assignment.businessName ??
+                          assignment.businessId,
+                      )}
                     </b>
-                    <p className="mt-1 text-sm text-muted-foreground">
-                      Part {shown(item.partNumber)} · Category{" "}
-                      {shown((item.category as Json | undefined)?.name)}
-                    </p>
+                    <div className="mt-2 flex gap-2">
+                      <Status value={shown(assignment.status)} />
+                      <Badge>
+                        Deadline {formatDhaka(assignment.responseDeadlineAt)}
+                      </Badge>
+                    </div>
+                    {array(assignment.clarifications).map((clarification) => (
+                      <div
+                        key={shown(clarification.id)}
+                        className="mt-3 rounded-xl bg-muted p-3 text-sm"
+                      >
+                        <b>Supplier question</b>
+                        <p className="my-2">{shown(clarification.question)}</p>
+                        {clarification.reply ? (
+                          <p className="text-muted-foreground">
+                            Operations reply: {shown(clarification.reply)}
+                          </p>
+                        ) : (
+                          <ActionForm
+                            endpoint={`/admin/requests/${id}/assignments/${shown(assignment.id)}/clarifications/${shown(clarification.id)}/reply`}
+                            submit="Reply to supplier"
+                            fields={[
+                              {
+                                name: "reply",
+                                label: "Operations reply",
+                                type: "textarea",
+                                required: true,
+                              },
+                            ]}
+                            onDone={reloadAll}
+                          />
+                        )}
+                      </div>
+                    ))}
                   </div>
-                  <Badge>{shown(item.quantity)} required</Badge>
+                  {!["WITHDRAWN", "SKIPPED", "EXPIRED"].includes(
+                    shown(assignment.status),
+                  ) && (
+                    <ActionForm
+                      endpoint={`/admin/requests/${id}/assignments/${shown(assignment.id)}/withdraw`}
+                      submit="Withdraw"
+                      confirm="Withdraw this supplier assignment? The history will be preserved."
+                      fields={[
+                        {
+                          name: "reason",
+                          label: "Audited reason",
+                          required: true,
+                        },
+                      ]}
+                      onDone={reloadAll}
+                    />
+                  )}
                 </div>
-              </div>
-            ))}
-          </div>
+              ))}
+              {!assignmentRows.length && <Empty label="No assignments yet" />}
+            </div>
+          </section>
         </div>
-        <div className="panel p-5">
-          <h2 className="section-title">Customer & delivery</h2>
+      </details>
+      <details className="panel p-5">
+        <summary className="cursor-pointer font-bold">
+          Quotation comparison and manual options
+        </summary>
+        <div className="mt-5">
+          <QuotationWorkspace
+            requestId={id}
+            comparison={comparison.data}
+            reload={reloadAll}
+          />
+        </div>
+      </details>
+      <details className="panel p-5">
+        <summary className="cursor-pointer font-bold">
+          Customer, delivery & history
+        </summary>
+        <div className="mt-5 space-y-4">
           <p className="mt-4 font-bold">
             {shown((row.customer as Json | undefined)?.fullName)}
-          </p>
-          <p className="text-sm text-muted-foreground">
-            Sensitive details are visible only to operations.
           </p>
           <SnapshotDetails
             title="Vehicle details"
@@ -148,219 +325,50 @@ export default function RequestWorkspace({
             title="Delivery details"
             value={row.deliverySnapshot}
           />
-        </div>
-      </section>
-      <section className="panel p-5">
-        <h2 className="section-title">Private attachments</h2>
-        {array(row.attachments).length ? (
-          <div className="mt-4 flex flex-wrap gap-2">
-            {array(row.attachments).map((item) => (
-              <Button
-                key={shown(item.id)}
-                variant="secondary"
-                onClick={async () => {
-                  try {
-                    const blob = await download(
-                      `/admin/requests/${id}/attachments/${shown(item.id)}`,
-                    );
-                    const url = URL.createObjectURL(blob);
-                    window.open(url, "_blank", "noopener,noreferrer");
-                    setTimeout(() => URL.revokeObjectURL(url), 60_000);
-                  } catch (error) {
-                    toast.error(message(error));
-                  }
-                }}
+          {array(row.attachments).length ? (
+            <div className="mt-4 flex flex-wrap gap-2">
+              {array(row.attachments).map((item) => (
+                <Button
+                  key={shown(item.id)}
+                  variant="secondary"
+                  onClick={async () => {
+                    try {
+                      const blob = await download(
+                        `/admin/requests/${id}/attachments/${shown(item.id)}`,
+                      );
+                      const url = URL.createObjectURL(blob);
+                      window.open(url, "_blank", "noopener,noreferrer");
+                      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+                    } catch (error) {
+                      toast.error(message(error));
+                    }
+                  }}
+                >
+                  <Download size={15} />
+                  {shown(item.originalName ?? item.fileName)}
+                </Button>
+              ))}
+            </div>
+          ) : (
+            <Empty label="No request photos" />
+          )}
+          <h2 className="section-title">Request timeline</h2>
+          <div className="mt-4 border-l pl-5">
+            {array(row.history).map((event) => (
+              <div
+                key={shown(event.id)}
+                className="relative pb-5 before:absolute before:-left-[25px] before:top-1 before:size-2 before:rounded-full before:bg-foreground"
               >
-                <Download size={15} />
-                {shown(item.originalName ?? item.fileName)}
-              </Button>
-            ))}
-          </div>
-        ) : (
-          <Empty label="No request photos" />
-        )}
-      </section>
-      <section className="grid gap-5 xl:grid-cols-[1.5fr_1fr]">
-        <div className="panel p-5">
-          <h2 className="section-title">Suggested suppliers</h2>
-          <p className="help">
-            Suggestions are deterministic and read-only. Missing inventory
-            lowers confidence but does not disqualify a sourcing supplier.
-          </p>
-          {suggestions.error && <ErrorBox message={suggestions.error} />}
-          <div className="mt-4 grid gap-3">
-            {(suggestions.data?.suggestions ?? []).map((supplier) => (
-              <label
-                key={shown((supplier.business as Json)?.id)}
-                className="flex cursor-pointer items-start gap-3 rounded-xl border p-4"
-              >
-                <input
-                  className="mt-1"
-                  type="checkbox"
-                  checked={selected.includes(
-                    shown((supplier.business as Json)?.id),
-                  )}
-                  onChange={(event) =>
-                    setSelected((current) =>
-                      event.target.checked
-                        ? [...current, shown((supplier.business as Json)?.id)]
-                        : current.filter(
-                            (item) =>
-                              item !== shown((supplier.business as Json)?.id),
-                          ),
-                    )
-                  }
-                />
-                <div className="flex-1">
-                  <b>{shown((supplier.business as Json)?.displayName)}</b>
-                  <p className="text-sm text-muted-foreground">
-                    {shown(supplier.explanation ?? supplier.reason)}
-                  </p>
-                  <div className="mt-2 flex flex-wrap gap-2">
-                    {array(supplier.reasons).map((reason, index) => (
-                      <Badge key={index}>{shown(reason.label ?? reason)}</Badge>
-                    ))}
-                  </div>
-                </div>
-                <b>{shown(supplier.score)}</b>
-              </label>
-            ))}
-            {!suggestions.loading && !suggestions.data?.suggestions.length && (
-              <Empty label="No eligible suppliers found" />
-            )}
-          </div>
-        </div>
-        <div className="panel p-5">
-          <h2 className="section-title">Create assignments</h2>
-          <ActionForm
-            endpoint={`/admin/requests/${id}/assignments`}
-            submit="Assign selected suppliers"
-            confirm={`Assign ${selected.length} supplier(s)?`}
-            fields={[
-              {
-                name: "responseDeadlineAt",
-                label: "Future response deadline",
-                type: "datetime-local",
-                required: true,
-              },
-              {
-                name: "overrideReason",
-                label:
-                  "Mismatch override reason (applies to selected suppliers)",
-                type: "textarea",
-                placeholder:
-                  "Required only when overriding a category/location mismatch",
-              },
-            ]}
-            transform={(values) => ({
-              responseDeadlineAt: new Date(
-                values.responseDeadlineAt,
-              ).toISOString(),
-              suppliers: selected.map((businessId) => ({
-                businessId,
-                ...(values.overrideReason
-                  ? { overrideReason: values.overrideReason }
-                  : {}),
-              })),
-            })}
-            onDone={reloadAll}
-          />
-          <p className="help mt-3">
-            Inactive or closed businesses can never be overridden.
-          </p>
-        </div>
-      </section>
-      <section className="panel p-5">
-        <h2 className="section-title">Assignments</h2>
-        <div className="mt-4 grid gap-3">
-          {assignmentRows.map((assignment) => (
-            <div
-              key={shown(assignment.id)}
-              className="grid gap-3 rounded-xl border p-4 lg:grid-cols-[1fr_auto]"
-            >
-              <div>
-                <b>
-                  {shown(
-                    (assignment.business as Json | undefined)?.displayName ??
-                      assignment.businessName ??
-                      assignment.businessId,
-                  )}
-                </b>
-                <div className="mt-2 flex gap-2">
-                  <Status value={shown(assignment.status)} />
-                  <Badge>
-                    Deadline {formatDhaka(assignment.responseDeadlineAt)}
-                  </Badge>
-                </div>
-                {array(assignment.clarifications).map((clarification) => (
-                  <div
-                    key={shown(clarification.id)}
-                    className="mt-3 rounded-xl bg-muted p-3 text-sm"
-                  >
-                    <b>Supplier question</b>
-                    <p className="my-2">{shown(clarification.question)}</p>
-                    {clarification.reply ? (
-                      <p className="text-muted-foreground">
-                        Operations reply: {shown(clarification.reply)}
-                      </p>
-                    ) : (
-                      <ActionForm
-                        endpoint={`/admin/requests/${id}/assignments/${shown(assignment.id)}/clarifications/${shown(clarification.id)}/reply`}
-                        submit="Reply to supplier"
-                        fields={[
-                          {
-                            name: "reply",
-                            label: "Operations reply",
-                            type: "textarea",
-                            required: true,
-                          },
-                        ]}
-                        onDone={reloadAll}
-                      />
-                    )}
-                  </div>
-                ))}
+                <b>{shown(event.toStatus ?? event.status)}</b>
+                <p className="text-sm text-muted-foreground">
+                  {formatDhaka(event.createdAt)}
+                  {event.note ? ` · ${shown(event.note)}` : ""}
+                </p>
               </div>
-              {!["WITHDRAWN", "SKIPPED", "EXPIRED"].includes(
-                shown(assignment.status),
-              ) && (
-                <ActionForm
-                  endpoint={`/admin/requests/${id}/assignments/${shown(assignment.id)}/withdraw`}
-                  submit="Withdraw"
-                  confirm="Withdraw this supplier assignment? The history will be preserved."
-                  fields={[
-                    { name: "reason", label: "Audited reason", required: true },
-                  ]}
-                  onDone={reloadAll}
-                />
-              )}
-            </div>
-          ))}
-          {!assignmentRows.length && <Empty label="No assignments yet" />}
+            ))}
+          </div>
         </div>
-      </section>
-      <QuotationWorkspace
-        requestId={id}
-        comparison={comparison.data}
-        reload={reloadAll}
-      />
-      <section className="panel p-5">
-        <h2 className="section-title">Customer-visible lifecycle</h2>
-        <div className="mt-4 border-l pl-5">
-          {array(row.history).map((event) => (
-            <div
-              key={shown(event.id)}
-              className="relative pb-5 before:absolute before:-left-[25px] before:top-1 before:size-2 before:rounded-full before:bg-foreground"
-            >
-              <b>{shown(event.toStatus ?? event.status)}</b>
-              <p className="text-sm text-muted-foreground">
-                {formatDhaka(event.createdAt)}
-                {event.note ? ` · ${shown(event.note)}` : ""}
-              </p>
-            </div>
-          ))}
-        </div>
-      </section>
+      </details>
     </div>
   );
 }

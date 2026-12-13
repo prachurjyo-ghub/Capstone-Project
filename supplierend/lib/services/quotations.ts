@@ -39,5 +39,5 @@ export function updateQuotation(businessId: string, quote: ApiQuote) {
   }) })
 }
 export function submitQuotation(businessId: string, id: string) {
-  return apiRequest<ApiQuote>(`/supplier/quotations/${id}/submit`, { method: "POST", headers: headers(businessId), body: JSON.stringify({ idempotencyKey: crypto.randomUUID() }) })
+  return apiRequest<ApiQuote>(`/supplier/quotations/${id}/submit`, { method: "POST", headers: headers(businessId), body: JSON.stringify({ idempotencyKey: crypto.randomUUID(), operationsOffer: true }) })
 }

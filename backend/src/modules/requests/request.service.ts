@@ -1,4 +1,8 @@
 import {
+  pendingOfferStatuses,
+  type FulfillmentService,
+} from "../fulfillment/fulfillment.service.js";
+import {
   AttachmentKind,
   Prisma,
   QuotationStatus,
@@ -207,6 +211,7 @@ export class CustomerRequestService {
   constructor(
     private readonly database: PrismaClient,
     private readonly attachmentStorage: RequestAttachmentStorage,
+    private readonly fulfillment: FulfillmentService,
   ) {}
 
   private async customerId(userId: string): Promise<string> {
@@ -1050,7 +1055,15 @@ export class CustomerRequestService {
           select: { id: true },
         }),
         tx.order.findFirst({
-          where: { requestId: sourcingRequestId },
+          where: {
+            requestId: sourcingRequestId,
+            status: { notIn: pendingOfferStatuses },
+            NOT: {
+              status: "CANCELLED",
+              offerExpiresAt: { not: null },
+              confirmedAt: null,
+            },
+          },
           select: { id: true },
         }),
       ]);
@@ -1060,6 +1073,13 @@ export class CustomerRequestService {
           { code: "REQUEST_CANCELLATION_NOT_ALLOWED", statusCode: 409 },
         );
       }
+      await this.fulfillment.cancelPendingOffers(
+        tx,
+        { requestId: sourcingRequestId },
+        userId,
+        requestId,
+        reason ?? "Customer cancelled the request",
+      );
       await tx.sourcingRequest.update({
         where: { id: sourcingRequestId },
         data: {

@@ -150,6 +150,7 @@ type SiteContextValue = {
     option: CustomerSourcingOption,
   ) => Promise<string | null>;
   orders: CustomerOrder[];
+  confirmOrderOffer: (orderId: string) => Promise<string | null>;
   requestOrderCancellation: (
     orderId: string,
     reason: string,
@@ -464,10 +465,13 @@ export function SiteProvider({ children }: { children: ReactNode }) {
       if (!retry || retry.fingerprint !== fingerprint) {
         const created = await customerApi.createRequest({
           title:
-            request.parts.find((part) => part.description.trim())?.description ??
-            "Photo identification request",
+            request.parts.find((part) => part.description.trim())
+              ?.description ?? "Photo identification request",
           customerNotes:
-            [request.business ? `Business / fleet: ${request.business}` : "", request.notes]
+            [
+              request.business ? `Business / fleet: ${request.business}` : "",
+              request.notes,
+            ]
               .filter(Boolean)
               .join("\n") || null,
           urgency: request.urgency.toLowerCase().includes("urgent")
@@ -535,22 +539,13 @@ export function SiteProvider({ children }: { children: ReactNode }) {
     }
   }
 
-  async function saveRequest(
-    request: RequestPayload,
-    clearBasket: boolean,
-  ) {
+  async function saveRequest(request: RequestPayload, clearBasket: boolean) {
     if (!customer) {
       setPending({ kind: "save", request, clearBasket });
       setInternalDialog({ kind: "auth", mode: "signin" });
       return null;
     }
-    return persistRequest(
-      request,
-      clearBasket,
-      customer,
-      addresses,
-      vehicles,
-    );
+    return persistRequest(request, clearBasket, customer, addresses, vehicles);
   }
 
   async function submitFixedPurchase(
@@ -647,6 +642,20 @@ export function SiteProvider({ children }: { children: ReactNode }) {
       });
       await loadPrivateData();
       showToast("Option accepted. Stock and dispatch are not yet confirmed.");
+      return null;
+    } catch (error) {
+      return errorMessage(error);
+    }
+  }
+
+  async function confirmOrderOffer(orderId: string) {
+    try {
+      const confirmed = await customerApi.confirmOrderOffer(orderId);
+      setOrders((current) =>
+        current.map((item) => (item.id === orderId ? confirmed : item)),
+      );
+      showToast("Order confirmed.");
+      await loadPrivateData();
       return null;
     } catch (error) {
       return errorMessage(error);
@@ -879,6 +888,7 @@ export function SiteProvider({ children }: { children: ReactNode }) {
         sourcingOptions,
         acceptSourcingOption,
         orders,
+        confirmOrderOffer,
         requestOrderCancellation,
         requestOrderReturn,
         vehicles,

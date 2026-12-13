@@ -77,14 +77,20 @@ const refineAlternatives = (
 };
 
 export const quotationWriteSchema = z
-  .object({ assignmentId: z.string().uuid(), ...quotationFields })
+  .object({
+    assignmentId: z.string().uuid(),
+    submitOfferKey: text(8, 100).optional(),
+    ...quotationFields,
+  })
   .strict()
   .superRefine(refineAlternatives);
 export const quotationUpdateSchema = z
   .object(quotationFields)
   .strict()
   .superRefine(refineAlternatives);
-export const submitQuotationSchema = z.object({ idempotencyKey: text(8, 100) }).strict();
+export const submitQuotationSchema = z
+  .object({ idempotencyKey: text(8, 100), operationsOffer: z.boolean().default(false) })
+  .strict();
 export const withdrawSchema = z.object({ reason: text(3, 500) }).strict();
 export const clarificationSchema = z.object({ question: text(3, 1000) }).strict();
 export const clarificationReplySchema = z.object({ reply: text(1, 2000) }).strict();

@@ -171,6 +171,8 @@ export type CustomerSourcingOption = {
 };
 
 export type CustomerOrder = {
+  offerExpiresAt: string | null;
+  offerExpired: boolean;
   id: string;
   orderNumber: string;
   requestNumber: string | null;
@@ -289,7 +291,14 @@ export type CatalogueCategory = {
 export type CatalogueClassification =
   "NEW_GENUINE" | "NEW_AFTERMARKET" | "USED";
 
-export type CatalogueImage = { id: string; url: string; width: number; height: number; isPrimary: boolean; version: number };
+export type CatalogueImage = {
+  id: string;
+  url: string;
+  width: number;
+  height: number;
+  isPrimary: boolean;
+  version: number;
+};
 
 export type CatalogueOffer = {
   id: string;
@@ -893,6 +902,10 @@ export const customerApi = {
     ),
   order: (id: string) =>
     apiRequest<CustomerOrder>(`/customers/me/orders/${id}`),
+  confirmOrderOffer: (id: string) =>
+    apiRequest<CustomerOrder>(`/customers/me/orders/${id}/confirm-offer`, {
+      method: "POST",
+    }),
   requestOrderCancellation: (id: string, reason: string) =>
     apiRequest(`/customers/me/orders/${id}/cancellations`, {
       method: "POST",

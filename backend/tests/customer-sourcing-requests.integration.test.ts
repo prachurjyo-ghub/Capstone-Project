@@ -358,8 +358,98 @@ describe("ownership, snapshots, and concurrent transitions", () => {
   });
 });
 
+async function checkOfferLifecycle(input: {
+  adminAuth: string;
+  customerAuth: string;
+  orderId: string;
+  requestId: string;
+  customerTotal: string;
+  commission: string;
+  inventoryId: string;
+  remainingStock: number;
+  completeDirectly?: boolean;
+}) {
+  const admin = `${env.API_PREFIX}/admin/orders/${input.orderId}`;
+  const customer = `${env.API_PREFIX}/customers/me/orders/${input.orderId}`;
+  const markDelivery = (toStatus: string) =>
+    request(app)
+      .post(`${admin}/transitions`)
+      .set("authorization", input.adminAuth)
+      .send({ toStatus });
+  const viewOrder = () =>
+    request(app).get(customer).set("authorization", input.customerAuth);
+
+  const reserved = await prisma.commissionReservation.findUniqueOrThrow({
+    where: { orderId: input.orderId },
+  });
+  expect(reserved.status).toBe("RESERVED");
+  expect(reserved.commissionAmount.toFixed(2)).toBe(input.commission);
+  expect((await viewOrder()).status).toBe(404);
+  expect((await markDelivery("DELIVERED")).status).toBe(409);
+
+  const offers = await request(app)
+    .get(`${env.API_PREFIX}/admin/orders?requestId=${input.requestId}`)
+    .set("authorization", input.adminAuth);
+  expect(offers.body.data.items).toEqual([
+    expect.objectContaining({ id: input.orderId, status: "AWAITING_OPERATIONS_OFFER" }),
+  ]);
+
+  const sent = await request(app)
+    .post(`${admin}/send-offer`)
+    .set("authorization", input.adminAuth)
+    .send({ deliveryCharge: "120.50" });
+  expect(sent.status, JSON.stringify(sent.body)).toBe(200);
+  expect((await viewOrder()).body.data).toMatchObject({
+    status: "AWAITING_CUSTOMER_CONFIRMATION",
+    deliveryCharge: "120.50",
+    customerTotal: input.customerTotal,
+  });
+  expect((await markDelivery("DELIVERED")).status).toBe(409);
+  expect((await markDelivery("COMPLETED")).status).toBe(409);
+  expect(
+    (
+      await prisma.commissionReservation.findUniqueOrThrow({
+        where: { orderId: input.orderId },
+      })
+    ).status,
+  ).toBe("RESERVED");
+
+  for (let retry = 0; retry < 2; retry++) {
+    const confirmed = await request(app)
+      .post(`${customer}/confirm-offer`)
+      .set("authorization", input.customerAuth);
+    expect(confirmed.status, JSON.stringify(confirmed.body)).toBe(200);
+    expect(confirmed.body.data.status).toBe("CONFIRMED");
+  }
+  const deliveryUpdates = input.completeDirectly
+    ? ["COMPLETED", "COMPLETED"]
+    : ["DELIVERED", "DELIVERED", "COMPLETED"];
+  for (const status of deliveryUpdates) {
+    const updated = await markDelivery(status);
+    expect(updated.status, JSON.stringify(updated.body)).toBe(200);
+    expect(updated.body.data).toMatchObject({
+      status,
+      commissionReservation: { status: "SETTLED", commissionAmount: input.commission },
+    });
+    expect((await viewOrder()).body.data).toMatchObject({
+      status,
+      delivery: { status: "DELIVERED" },
+    });
+  }
+  const stock = await prisma.supplierInventory.findUniqueOrThrow({
+    where: { id: input.inventoryId },
+  });
+  expect(stock.stockQuantity).toBe(input.remainingStock);
+  expect(stock.reservedQuantity).toBe(0);
+  const settlements = await prisma.walletLedgerEntry.findMany({
+    where: { orderId: input.orderId, type: "COMMISSION_SETTLEMENT" },
+  });
+  expect(settlements).toHaveLength(1);
+  expect(settlements[0]?.reservedBalance.toFixed(2)).toBe("0.00");
+}
+
 describe("customer storefront listing workflows", () => {
-  it("creates a fixed-price request and exposes it to the selected supplier", async () => {
+  it("routes a fixed-price request to its supplier and gates direct delivery on customer confirmation", async () => {
     const customer = await userContext("storefront-fixed@autopro.test");
     const supplier = await userContext(
       "storefront-fixed-supplier@autopro.test",
@@ -439,9 +529,26 @@ describe("customer storefront listing workflows", () => {
         creditStatus: CreditRequirementStatus.ELIGIBLE,
       }),
     ]);
+    const requestId = created.body.data.id as string;
+    const confirmed = await request(app)
+      .post(`${env.API_PREFIX}/supplier/commerce/purchase-requests/${requestId}/confirm`)
+      .set("authorization", supplier.authorization)
+      .set("x-business-id", business.id)
+      .send({});
+    expect(confirmed.status, JSON.stringify(confirmed.body)).toBe(200);
+    await checkOfferLifecycle({
+      requestId,
+      orderId: confirmed.body.data.id,
+      adminAuth: await authorization(admin.email),
+      customerAuth: customer.authorization,
+      customerTotal: "5120.50",
+      commission: "500.00",
+      inventoryId: listing.id,
+      remainingStock: 3,
+    });
   });
 
-  it("routes a targeted used-part RFQ to only its listing supplier", async () => {
+  it("routes a used-part RFQ to its listing supplier and delivers its accepted quote directly", async () => {
     const customer = await userContext("storefront-used@autopro.test");
     const supplier = await userContext(
       "storefront-used-supplier@autopro.test",
@@ -514,11 +621,64 @@ describe("customer storefront listing workflows", () => {
       targetBusiness: { displayName: business.displayName },
       listing: { fixedPrice: null },
     });
+    const requestId = draft.body.data.id as string;
     const assignments = await prisma.supplierRequestAssignment.findMany({
-      where: { requestId: draft.body.data.id },
-      select: { businessId: true },
+      where: { requestId },
     });
-    expect(assignments).toEqual([{ businessId: business.id }]);
+    expect(assignments.map((assignment) => assignment.businessId)).toEqual([business.id]);
+
+    const admin = await userContext("storefront-used-admin@autopro.test", UserRole.ADMIN);
+    await prisma.commissionPolicy.create({
+      data: { rateBps: 1000, reason: "Used offer", createdByUserId: admin.user.id },
+    });
+    const wallet = await prisma.supplierWallet.create({
+      data: { businessId: business.id, availableCredit: "0.00" },
+    });
+    const quoteInput = {
+      assignmentId: assignments[0]!.id,
+      submitOfferKey: "used-offer-test-key",
+      validUntil: (
+        await prisma.sourcingRequest.findUniqueOrThrow({ where: { id: requestId } })
+      ).responseDeadlineAt,
+      items: [
+        {
+          requestItemId: draft.body.data.items[0].id,
+          description: product.name,
+          condition: "USED",
+          quantity: 1,
+          supplierUnitPrice: "2000.00",
+        },
+      ],
+    };
+    const quote = () =>
+      request(app)
+        .post(`${env.API_PREFIX}/supplier/quotations`)
+        .set("authorization", supplier.authorization)
+        .set("x-business-id", business.id)
+        .send(quoteInput);
+    const shortage = await quote();
+    expect(shortage.status, JSON.stringify(shortage.body)).toBe(409);
+    expect(await prisma.quotation.count({ where: { requestId } })).toBe(0);
+    await prisma.supplierWallet.update({
+      where: { id: wallet.id },
+      data: { availableCredit: "1000.00" },
+    });
+    const successful = await quote();
+    expect(successful.status, JSON.stringify(successful.body)).toBe(201);
+    expect((await quote()).body.data.id).toBe(successful.body.data.id);
+    const orders = await prisma.order.findMany({ where: { requestId } });
+    expect(orders).toHaveLength(1);
+    await checkOfferLifecycle({
+      requestId,
+      orderId: orders[0]!.id,
+      adminAuth: admin.authorization,
+      customerAuth: customer.authorization,
+      customerTotal: "2120.50",
+      commission: "200.00",
+      inventoryId: listing.id,
+      remainingStock: 0,
+      completeDirectly: true,
+    });
   });
 });
 

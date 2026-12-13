@@ -61,6 +61,7 @@ export function createCommerceController(service: CommerceService) {
           param(req, "id"),
           req.body.idempotencyKey,
           req.requestId,
+          req.body.operationsOffer,
         ),
         200,
         req.requestId,

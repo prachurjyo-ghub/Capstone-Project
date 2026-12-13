@@ -563,7 +563,7 @@ export class CreditService {
   async releaseOrderInTransaction(
     tx: Tx,
     orderId: string,
-    actorUserId: string,
+    actorUserId: string | undefined,
     requestId: string,
     reason: string,
   ) {
@@ -621,7 +621,7 @@ export class CreditService {
     tx: Tx,
     orderId: string,
     action: "SETTLE" | "RELEASE" | "REVERSE",
-    actorUserId: string,
+    actorUserId: string | undefined,
     requestId: string,
     reason: string,
   ) {

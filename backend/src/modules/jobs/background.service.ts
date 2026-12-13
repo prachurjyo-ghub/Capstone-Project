@@ -1,3 +1,5 @@
+import { CreditService } from "../credits/credit.service.js";
+import { FulfillmentService } from "../fulfillment/fulfillment.service.js";
 import {
   InventoryImportStatus,
   QuotationStatus,
@@ -28,6 +30,11 @@ export class BackgroundService {
   ) {}
 
   async reconcileLifecycle() {
+    await new FulfillmentService(
+      this.database,
+      this.clock,
+      new CreditService(this.database, () => this.clock.now()),
+    ).expirePendingOffers(this.batchSize);
     const now = this.clock.now();
     const requests = await this.database.sourcingRequest.findMany({
       where: {

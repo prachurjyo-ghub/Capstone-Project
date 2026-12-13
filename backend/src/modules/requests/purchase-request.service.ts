@@ -289,7 +289,12 @@ export class PurchaseRequestService {
             },
           },
           orders: {
-            select: { id: true, orderNumber: true, status: true },
+            select: {
+              id: true,
+              orderNumber: true,
+              status: true,
+              supplierAvailabilityConfirmedAt: true,
+            },
             orderBy: { createdAt: "desc" },
             take: 1,
           },
@@ -355,6 +360,7 @@ export class PurchaseRequestService {
           hashtextextended(${`fixed-purchase-confirm:${sourcingRequestId}`}, 0)
         )
       `;
+      await tx.$queryRaw`SELECT id FROM "sourcing_requests" WHERE id = ${sourcingRequestId}::uuid FOR UPDATE`;
       const request = await tx.sourcingRequest.findFirst({
         where: {
           id: sourcingRequestId,
@@ -396,9 +402,19 @@ export class PurchaseRequestService {
         where: { id: listing.id },
       });
       const existingOrder = request.orders[0];
-      if (existingOrder?.status === OrderStatus.CONFIRMED) {
+      if (existingOrder?.supplierAvailabilityConfirmedAt) {
         return { order: existingOrder, shortage: null };
       }
+      if (
+        existingOrder &&
+        existingOrder.status !== OrderStatus.PENDING_SUPPLIER_CONFIRMATION
+      )
+        throw fail(
+          "PURCHASE_REQUEST_NOT_CONFIRMABLE",
+          "Purchase request cannot be confirmed",
+        );
+      const confirmedStatus = OrderStatus.AWAITING_OPERATIONS_OFFER;
+      const requestStatus = SourcingRequestStatus.QUOTING;
       if (currentListing.stockQuantity - currentListing.reservedQuantity < item.quantity)
         throw fail("LISTING_QUANTITY_UNAVAILABLE", "Listing stock is insufficient");
 
@@ -500,8 +516,9 @@ export class PurchaseRequestService {
       const confirmed = await tx.order.update({
         where: { id: orderId },
         data: {
-          status: OrderStatus.CONFIRMED,
-          confirmedAt: this.clock.now(),
+          status: confirmedStatus,
+          confirmedAt: null,
+          offerExpiresAt: new Date(this.clock.now().getTime() + 7 * 24 * 60 * 60 * 1000),
           supplierAvailabilityConfirmedAt: this.clock.now(),
           supplierAvailabilityConfirmedBy: actorUserId,
           version: { increment: 1 },
@@ -511,7 +528,7 @@ export class PurchaseRequestService {
         data: {
           orderId,
           fromStatus: OrderStatus.PENDING_SUPPLIER_CONFIRMATION,
-          toStatus: OrderStatus.CONFIRMED,
+          toStatus: confirmedStatus,
           actorUserId,
           note: note ?? "Supplier confirmed fixed-price purchase request",
         },
@@ -519,7 +536,7 @@ export class PurchaseRequestService {
       await tx.sourcingRequest.update({
         where: { id: request.id },
         data: {
-          status: SourcingRequestStatus.ORDERED,
+          status: requestStatus,
           creditStatus: CreditRequirementStatus.RESERVED,
           version: { increment: 1 },
         },
@@ -528,7 +545,7 @@ export class PurchaseRequestService {
         data: {
           requestId: request.id,
           fromStatus: request.status,
-          toStatus: SourcingRequestStatus.ORDERED,
+          toStatus: requestStatus,
           actorUserId,
           note: "Supplier confirmed and commission credits were reserved",
         },
@@ -549,7 +566,7 @@ export class PurchaseRequestService {
         metadata: { sourcingRequestId: request.id, businessId },
       });
       await enqueueOutbox(tx, {
-        eventType: "ORDER_CONFIRMED",
+        eventType: "PURCHASE_AVAILABILITY_CONFIRMED",
         aggregateType: "ORDER",
         aggregateId: confirmed.id,
         eventKey: `order:${confirmed.id}:confirmed`,

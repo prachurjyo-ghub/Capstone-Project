@@ -215,6 +215,8 @@ enum SourcingOptionStatus {
 }
 
 enum OrderStatus {
+  AWAITING_OPERATIONS_OFFER
+  AWAITING_CUSTOMER_CONFIRMATION
   PENDING_SUPPLIER_CONFIRMATION
   CONFIRMED
   SUPPLIER_PREPARING
@@ -1525,6 +1527,7 @@ model Order {
   estimatedWindowStart            DateTime?
   estimatedWindowEnd              DateTime?
   targetDeadlineAt                DateTime?
+  offerExpiresAt                  DateTime?
   confirmedAt                     DateTime?
   completedAt                     DateTime?
   cancelledAt                     DateTime?

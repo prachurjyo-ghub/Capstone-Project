@@ -14,7 +14,7 @@ export function PageHeader({
 }: {
   eyebrow?: string;
   title: string;
-  description: string;
+  description?: string;
   action?: React.ReactNode;
 }) {
   return (
@@ -26,9 +26,11 @@ export function PageHeader({
         <h1 className="text-3xl font-black tracking-tight md:text-4xl">
           {title}
         </h1>
-        <p className="mt-2 max-w-3xl text-sm leading-6 text-muted-foreground">
-          {description}
-        </p>
+        {description && (
+          <p className="mt-2 max-w-3xl text-sm leading-6 text-muted-foreground">
+            {description}
+          </p>
+        )}
       </div>
       {action}
     </div>

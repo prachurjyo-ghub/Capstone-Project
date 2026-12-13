@@ -9,6 +9,8 @@ import { text, value } from "@/lib/admin";
 
 const statuses = [
   "PENDING_SUPPLIER_CONFIRMATION",
+  "AWAITING_OPERATIONS_OFFER",
+  "AWAITING_CUSTOMER_CONFIRMATION",
   "CONFIRMED",
   "SUPPLIER_PREPARING",
   "READY_FOR_PICKUP",
@@ -25,7 +27,7 @@ const views = [
   { value: "all", label: "All orders", workflow: "" },
   {
     value: "pending",
-    label: "Pending confirmation",
+    label: "Offers to review",
     workflow: "PENDING_CONFIRMATION",
   },
   { value: "progress", label: "In progress", workflow: "IN_PROGRESS" },
@@ -39,22 +41,30 @@ const views = [
 
 export default function OrdersPage() {
   const params = useSearchParams();
+  const requestId = params.get("requestId");
   const current =
     views.find((item) => item.value === params.get("view")) ?? views[0];
   return (
     <ResourceList
       eyebrow="FULFILLMENT"
       title="Orders"
-      description="The authoritative fulfillment workspace, including supplier confirmation, delivery, commission status, cancellations, and returns."
+      description={
+        requestId
+          ? "Supplier offers and orders for this request."
+          : "Send customer offers and manage deliveries."
+      }
       endpoint="/admin/orders"
       detailBase="/orders"
-      defaults={current.workflow ? { workflow: current.workflow } : {}}
+      defaults={{
+        ...(current.workflow && { workflow: current.workflow }),
+        ...(requestId && { requestId }),
+      }}
       action={
         <div className="flex flex-wrap gap-2">
           {views.map((item) => (
             <Link
               key={item.value}
-              href={`/orders?view=${item.value}`}
+              href={`/orders?view=${item.value}${requestId ? `&requestId=${encodeURIComponent(requestId)}` : ""}`}
               className={`rounded-xl px-3 py-2 text-sm font-bold ${current.value === item.value ? "bg-foreground text-background" : "border bg-background"}`}
             >
               {item.label}
@@ -63,7 +73,7 @@ export default function OrdersPage() {
         </div>
       }
       filters={[
-        { name: "status", label: "Exact status", options: statuses },
+        { name: "status", label: "Status", options: statuses },
         {
           name: "urgent",
           label: "Urgency",
@@ -97,16 +107,21 @@ export default function OrdersPage() {
           label: "Required action",
           keys: ["status"],
           render: (row) =>
-            row.status === "PENDING_SUPPLIER_CONFIRMATION"
-              ? "Supplier confirmation"
-              : row.cancellationRequests?.some(
-                    (item: { status?: string }) => item.status === "PENDING",
-                  )
-                ? "Cancellation decision"
-                : row.return &&
-                    !["REJECTED", "COMPLETED"].includes(row.return.status)
-                  ? "Return review"
-                  : "Open workspace",
+            row.status === "AWAITING_OPERATIONS_OFFER"
+              ? "Send customer offer"
+              : row.status === "AWAITING_CUSTOMER_CONFIRMATION"
+                ? "Waiting for customer"
+                : row.status === "PENDING_SUPPLIER_CONFIRMATION"
+                  ? "Supplier confirmation"
+                  : row.cancellationRequests?.some(
+                        (item: { status?: string }) =>
+                          item.status === "PENDING",
+                      )
+                    ? "Cancellation decision"
+                    : row.return &&
+                        !["REJECTED", "COMPLETED"].includes(row.return.status)
+                      ? "Return review"
+                      : "Open workspace",
         },
         {
           label: "Created",

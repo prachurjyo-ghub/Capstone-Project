@@ -14,6 +14,7 @@ import {
   UrgentEligibilityStatus,
   type PrismaClient,
 } from "@prisma/client";
+import { enqueueOutbox } from "../communications/outbox.service.js";
 import { recordAudit } from "../auth/audit.service.js";
 import type { MatchingClock } from "../matching/matching-clock.js";
 import { AppError } from "../../shared/errors/app-error.js";
@@ -26,6 +27,19 @@ import type {
 import type { CreditService } from "../credits/credit.service.js";
 
 type Tx = Prisma.TransactionClient;
+export const pendingOfferStatuses: OrderStatus[] = [
+  OrderStatus.AWAITING_OPERATIONS_OFFER,
+  OrderStatus.AWAITING_CUSTOMER_CONFIRMATION,
+];
+const deliveryStages: OrderStatus[] = [
+  OrderStatus.CONFIRMED,
+  OrderStatus.SUPPLIER_PREPARING,
+  OrderStatus.READY_FOR_PICKUP,
+  OrderStatus.PICKED_UP,
+  OrderStatus.IN_DELIVERY,
+  OrderStatus.DELIVERED,
+  OrderStatus.COMPLETED,
+];
 
 const orderInclude = {
   items: {
@@ -167,6 +181,8 @@ function baseOrder(row: FullOrder, now: Date) {
           refundRequired: row.return.refundRequired,
         }
       : null,
+    offerExpiresAt: row.offerExpiresAt,
+    offerExpired: row.offerExpiresAt !== null && row.offerExpiresAt <= now,
     confirmedAt: row.confirmedAt,
     completedAt: row.completedAt,
     cancelledAt: row.cancelledAt,
@@ -272,7 +288,7 @@ export class FulfillmentService {
     orderId: string,
     fromStatus: OrderStatus,
     toStatus: OrderStatus,
-    actorUserId: string,
+    actorUserId: string | undefined,
     note: string | null | undefined,
     metadata?: Prisma.InputJsonObject,
   ) {
@@ -295,7 +311,7 @@ export class FulfillmentService {
   private async releaseReservations(
     tx: Tx,
     orderId: string,
-    actorUserId: string,
+    actorUserId: string | undefined,
     reason: string,
   ) {
     const reservations = await tx.inventoryReservation.findMany({
@@ -400,6 +416,455 @@ export class FulfillmentService {
         },
       });
     }
+  }
+
+  async stageUsedQuotation(
+    tx: Tx,
+    quotationId: string,
+    actorUserId: string,
+    requestId: string,
+  ) {
+    const quote = await tx.quotation.findUniqueOrThrow({
+      where: { id: quotationId },
+      include: {
+        request: true,
+        items: { where: { alternativeToItemId: null }, orderBy: { lineNumber: "asc" } },
+      },
+    });
+    const request = quote.request;
+    if (
+      !quote.validUntil ||
+      !Object.keys(snapshotObject(request.deliverySnapshot)).length
+    )
+      throw fail(
+        "ORDER_OFFER_UNAVAILABLE",
+        "The request needs valid pricing and a delivery address",
+      );
+
+    const items = quote.items.map((item) => ({
+      ...item,
+      inventoryId:
+        item.inventoryId ??
+        (request.targetBusinessId === quote.businessId ? request.listingId : null),
+    }));
+    const requirements = new Map<string, number>();
+    for (const item of items) {
+      if (item.inventoryId)
+        requirements.set(
+          item.inventoryId,
+          (requirements.get(item.inventoryId) ?? 0) + item.quantity,
+        );
+    }
+    const inventories = new Map<
+      string,
+      Awaited<ReturnType<typeof tx.supplierInventory.findUniqueOrThrow>>
+    >();
+    for (const inventoryId of [...requirements.keys()].sort()) {
+      await lockInventory(tx, inventoryId);
+      const inventory = await tx.supplierInventory.findUniqueOrThrow({
+        where: { id: inventoryId },
+      });
+      const quantity = requirements.get(inventoryId)!;
+      if (
+        inventory.businessId !== quote.businessId ||
+        !inventory.isActive ||
+        !inventory.isAvailable ||
+        inventory.stockQuantity - inventory.reservedQuantity < quantity
+      )
+        throw fail("INSUFFICIENT_STOCK", "The quoted inventory is no longer available");
+      inventories.set(inventoryId, inventory);
+    }
+    const subtotal = items.reduce(
+      (total, item) => total.plus(item.supplierLineTotal),
+      new Prisma.Decimal(0),
+    );
+    const sequence = await tx.$queryRaw<
+      Array<{ value: bigint }>
+    >`SELECT nextval('order_number_seq') AS "value"`;
+    const now = this.clock.now();
+    const order = await tx.order.create({
+      data: {
+        orderNumber: `ORD-${now.getUTCFullYear()}-${String(sequence[0]!.value).padStart(6, "0")}`,
+        customerId: request.customerId,
+        businessId: quote.businessId,
+        requestId: request.id,
+        quotationId,
+        deliveryAddressId: request.deliveryAddressId,
+        deliverySnapshot: request.deliverySnapshot as Prisma.InputJsonValue,
+        status: OrderStatus.AWAITING_OPERATIONS_OFFER,
+        supplierSubtotal: subtotal,
+        supplierPayable: subtotal,
+        customerTotal: subtotal,
+        externalSourcingRequired: items.some((item) => !item.inventoryId),
+        offerExpiresAt: quote.validUntil,
+        supplierAvailabilityConfirmedAt: now,
+        supplierAvailabilityConfirmedBy: actorUserId,
+        delivery: {
+          create: {
+            recipientSnapshot: request.deliverySnapshot as Prisma.InputJsonValue,
+          },
+        },
+        fulfillmentHistory: {
+          create: {
+            toStatus: OrderStatus.AWAITING_OPERATIONS_OFFER,
+            actorUserId,
+            note: "Supplier confirmed the used-part quotation",
+          },
+        },
+        items: {
+          create: items.map((item, index) => ({
+            requestItemId: item.requestItemId,
+            quotationItemId: item.id,
+            productId:
+              item.productId ??
+              (item.inventoryId ? inventories.get(item.inventoryId)?.productId : null),
+            inventoryId: item.inventoryId,
+            lineNumber: index + 1,
+            description: item.description,
+            partNumber: item.partNumber,
+            brand: item.brand,
+            condition: item.condition,
+            quantity: item.quantity,
+            supplierUnitPrice: item.supplierUnitPrice,
+            customerUnitPrice: item.supplierUnitPrice,
+            supplierLineTotal: item.supplierLineTotal,
+            customerLineTotal: item.supplierLineTotal,
+            compatibilityNotes: item.compatibilityNotes,
+          })),
+        },
+      },
+      include: { items: true },
+    });
+    const credit = await this.credits.reserveOrderInTransaction(
+      tx,
+      order.id,
+      actorUserId,
+      requestId,
+    );
+    if (credit.shortage)
+      throw fail(
+        "INSUFFICIENT_COMMISSION_CREDITS",
+        `Supplier needs BDT ${credit.requiredCredit.toFixed(2)} available credits`,
+      );
+
+    for (const [inventoryId, inventory] of inventories) {
+      const reservedQuantity =
+        inventory.reservedQuantity + requirements.get(inventoryId)!;
+      await tx.supplierInventory.update({
+        where: { id: inventoryId },
+        data: {
+          reservedQuantity,
+          version: { increment: 1 },
+          availabilityStatus: availability(
+            inventory.stockQuantity,
+            reservedQuantity,
+            inventory.minimumStock,
+            true,
+          ),
+        },
+      });
+    }
+    for (const item of order.items) {
+      if (!item.inventoryId) continue;
+      await tx.inventoryReservation.create({
+        data: {
+          orderItemId: item.id,
+          businessId: order.businessId,
+          inventoryId: item.inventoryId,
+          quantity: item.quantity,
+          history: {
+            create: {
+              eventType: InventoryReservationEventType.RESERVED,
+              quantity: item.quantity,
+              actorUserId,
+              reason: "Supplier confirmed the used-part quotation",
+            },
+          },
+        },
+      });
+    }
+    return order;
+  }
+
+  async cancelPendingOffers(
+    tx: Tx,
+    where: Prisma.OrderWhereInput,
+    actorUserId: string | undefined,
+    requestId: string,
+    reason: string,
+  ) {
+    const pending = await tx.order.findMany({
+      where: { AND: [where, { status: { in: pendingOfferStatuses } }] },
+      select: { id: true },
+      orderBy: { id: "asc" },
+    });
+    for (const { id } of pending) {
+      await lockOrder(tx, id);
+      const order = await tx.order.findFirst({
+        where: { AND: [where, { id, status: { in: pendingOfferStatuses } }] },
+        include: { commissionReservation: { select: { status: true } } },
+      });
+      if (!order) continue;
+      await this.releaseReservations(tx, id, actorUserId, reason);
+      if (order.commissionReservation?.status === "RESERVED")
+        await this.credits.releaseOrderInTransaction(
+          tx,
+          id,
+          actorUserId,
+          requestId,
+          reason,
+        );
+      await this.setStatus(
+        tx,
+        id,
+        order.status,
+        OrderStatus.CANCELLED,
+        actorUserId,
+        reason,
+      );
+    }
+  }
+
+  async expirePendingOffers(batchSize: number) {
+    const now = this.clock.now();
+    const due = await this.database.order.findMany({
+      where: { status: { in: pendingOfferStatuses }, offerExpiresAt: { lte: now } },
+      select: { id: true },
+      orderBy: [{ offerExpiresAt: "asc" }, { id: "asc" }],
+      take: batchSize,
+    });
+    for (const order of due) {
+      await this.database.$transaction((tx) =>
+        this.cancelPendingOffers(
+          tx,
+          { id: order.id, offerExpiresAt: { lte: now } },
+          undefined,
+          "order-offer-expiry",
+          "Order offer expired",
+        ),
+      );
+    }
+  }
+
+  async sendCustomerOffer(
+    id: string,
+    deliveryCharge: string,
+    actorUserId: string,
+    requestId: string,
+  ) {
+    return this.database.$transaction(async (tx) => {
+      await lockOrder(tx, id);
+      const order = await this.fullOrder(tx, id);
+      const charge = new Prisma.Decimal(deliveryCharge);
+      if (
+        order.status === OrderStatus.AWAITING_CUSTOMER_CONFIRMATION &&
+        order.deliveryCharge.equals(charge)
+      )
+        return adminOrder(order, this.clock.now());
+      if (
+        order.status !== OrderStatus.AWAITING_OPERATIONS_OFFER ||
+        order.commissionReservation?.status !== "RESERVED" ||
+        !order.offerExpiresAt ||
+        order.offerExpiresAt <= this.clock.now()
+      )
+        throw fail("ORDER_OFFER_UNAVAILABLE", "This order is not ready to send");
+      await tx.order.update({
+        where: { id },
+        data: {
+          deliveryCharge: charge,
+          customerTotal: order.customerTotal.minus(order.deliveryCharge).plus(charge),
+        },
+      });
+      await this.setStatus(
+        tx,
+        id,
+        order.status,
+        OrderStatus.AWAITING_CUSTOMER_CONFIRMATION,
+        actorUserId,
+        "Delivery total sent to customer",
+      );
+      await recordAudit(tx, {
+        actorUserId,
+        action: "ORDER_OFFER_SENT",
+        entityType: "ORDER",
+        entityId: id,
+        requestId,
+        metadata: { deliveryCharge: charge.toFixed(2) },
+      });
+      await enqueueOutbox(tx, {
+        eventType: "ORDER_OFFER_SENT",
+        aggregateType: "ORDER",
+        aggregateId: id,
+        eventKey: `order:${id}:offer-sent`,
+        payload: { orderId: id },
+      });
+      return adminOrder(await this.fullOrder(tx, id), this.clock.now());
+    });
+  }
+
+  async confirmCustomerOffer(id: string, userId: string, requestId: string) {
+    return this.database.$transaction(async (tx) => {
+      const owned = await tx.order.findFirst({
+        where: { id, customer: { userId } },
+        select: { requestId: true },
+      });
+      if (!owned) throw missing();
+      if (owned.requestId)
+        await tx.$queryRaw`SELECT id FROM "sourcing_requests" WHERE id = ${owned.requestId}::uuid FOR UPDATE`;
+      await lockOrder(tx, id);
+      const order = await this.fullOrder(tx, id);
+      if (order.offerExpiresAt && order.confirmedAt)
+        return customerOrder(order, this.clock.now());
+      if (
+        order.status !== OrderStatus.AWAITING_CUSTOMER_CONFIRMATION ||
+        order.commissionReservation?.status !== "RESERVED" ||
+        !order.offerExpiresAt ||
+        order.offerExpiresAt <= this.clock.now()
+      )
+        throw fail("ORDER_OFFER_UNAVAILABLE", "This offer is no longer available");
+      if (
+        !(await tx.supplierBusiness.findFirst({
+          where: { id: order.businessId, status: SupplierBusinessStatus.ACTIVE },
+        }))
+      )
+        throw fail("SUPPLIER_NOT_ACTIVE", "The supplier is no longer active");
+      if (order.quotationId) {
+        const quote = await tx.quotation.findUniqueOrThrow({
+          where: { id: order.quotationId },
+          select: { status: true },
+        });
+        if (quote.status !== "SUBMITTED" && quote.status !== "ADMIN_REVIEW")
+          throw fail("ORDER_OFFER_UNAVAILABLE", "This quotation is no longer available");
+      }
+      const itemIds = order.items.flatMap((item) =>
+        item.requestItemId ? [item.requestItemId] : [],
+      );
+      const overlaps = {
+        requestId: order.requestId,
+        id: { not: id },
+        items: { some: { requestItemId: { in: itemIds } } },
+      };
+      if (order.requestId) {
+        const [existingOrder, acceptedOption] = await Promise.all([
+          tx.order.findFirst({
+            where: {
+              ...overlaps,
+              status: {
+                notIn: [
+                  ...pendingOfferStatuses,
+                  OrderStatus.CANCELLED,
+                  OrderStatus.FAILED,
+                  OrderStatus.RETURNED,
+                ],
+              },
+            },
+            select: { id: true },
+          }),
+          tx.optionAcceptanceItem.findFirst({
+            where: {
+              requestItemId: { in: itemIds },
+              acceptance: { requestId: order.requestId, allocationReleasedAt: null },
+            },
+            select: { id: true },
+          }),
+        ]);
+        if (existingOrder || acceptedOption)
+          throw fail(
+            "ORDER_ITEMS_ALREADY_CONFIRMED",
+            "An order already covers these items",
+          );
+      }
+
+      await this.setStatus(
+        tx,
+        id,
+        order.status,
+        OrderStatus.CONFIRMED,
+        userId,
+        "Customer confirmed the total",
+      );
+      if (order.quotationId) {
+        const quote = await tx.quotation.update({
+          where: { id: order.quotationId },
+          data: {
+            status: "ACCEPTED",
+            acceptedAt: this.clock.now(),
+            version: { increment: 1 },
+          },
+        });
+        await tx.quotationStatusHistory.create({
+          data: {
+            quotationId: quote.id,
+            toStatus: "ACCEPTED",
+            actorUserId: userId,
+            note: "Customer accepted the order offer",
+          },
+        });
+      }
+      if (order.requestId) {
+        await this.cancelPendingOffers(
+          tx,
+          overlaps,
+          userId,
+          requestId,
+          "Customer chose another supplier offer",
+        );
+        const request = await tx.sourcingRequest.findUniqueOrThrow({
+          where: { id: order.requestId },
+          include: { items: true },
+        });
+        const quantities = await tx.orderItem.groupBy({
+          by: ["requestItemId"],
+          _sum: { quantity: true },
+          where: {
+            order: {
+              requestId: order.requestId,
+              confirmedAt: { not: null },
+              status: { notIn: ["CANCELLED", "FAILED", "RETURNED"] },
+            },
+          },
+        });
+        const coveredItems = request.items.filter(
+          (item) =>
+            (quantities.find((row) => row.requestItemId === item.id)?._sum.quantity ??
+              0) >= item.quantity,
+        );
+        await tx.sourcingRequestItem.updateMany({
+          where: { id: { in: coveredItems.map((item) => item.id) } },
+          data: { status: "ACCEPTED" },
+        });
+        if (coveredItems.length === request.items.length) {
+          await tx.sourcingRequest.update({
+            where: { id: order.requestId },
+            data: { status: "ORDERED", version: { increment: 1 } },
+          });
+          await tx.requestStatusHistory.create({
+            data: {
+              requestId: order.requestId,
+              fromStatus: request.status,
+              toStatus: "ORDERED",
+              actorUserId: userId,
+              note: "Customer confirmed the order",
+            },
+          });
+        }
+      }
+      await recordAudit(tx, {
+        actorUserId: userId,
+        action: "ORDER_OFFER_ACCEPTED",
+        entityType: "ORDER",
+        entityId: id,
+        requestId,
+      });
+      await enqueueOutbox(tx, {
+        eventType: "ORDER_CONFIRMED",
+        aggregateType: "ORDER",
+        aggregateId: id,
+        eventKey: `order:${id}:customer-confirmed`,
+        payload: { orderId: id, businessId: order.businessId },
+      });
+      return customerOrder(await this.fullOrder(tx, id), this.clock.now());
+    });
   }
 
   async convertAcceptance(
@@ -691,7 +1156,10 @@ export class FulfillmentService {
       NonNullable<OrderListInput["workflow"]>,
       OrderStatus[]
     > = {
-      PENDING_CONFIRMATION: [OrderStatus.PENDING_SUPPLIER_CONFIRMATION],
+      PENDING_CONFIRMATION: [
+        OrderStatus.PENDING_SUPPLIER_CONFIRMATION,
+        ...pendingOfferStatuses,
+      ],
       IN_PROGRESS: [
         OrderStatus.CONFIRMED,
         OrderStatus.SUPPLIER_PREPARING,
@@ -704,6 +1172,7 @@ export class FulfillmentService {
       EXCEPTIONS: [OrderStatus.CANCELLED, OrderStatus.FAILED, OrderStatus.RETURNED],
     };
     const where: Prisma.OrderWhereInput = {
+      requestId: input.requestId,
       status:
         input.status ??
         (input.workflow && input.workflow !== "EXCEPTIONS"
@@ -766,7 +1235,12 @@ export class FulfillmentService {
     if (!customer) throw missing();
     const where: Prisma.OrderWhereInput = {
       customerId: customer.id,
-      status: input.status,
+      status: { equals: input.status, not: OrderStatus.AWAITING_OPERATIONS_OFFER },
+      NOT: {
+        status: OrderStatus.CANCELLED,
+        offerExpiresAt: { not: null },
+        confirmedAt: null,
+      },
     };
     const [items, total] = await Promise.all([
       this.database.order.findMany({
@@ -791,7 +1265,16 @@ export class FulfillmentService {
     });
     if (!customer) throw missing();
     const row = await this.database.order.findFirst({
-      where: { id, customerId: customer.id },
+      where: {
+        id,
+        customerId: customer.id,
+        status: { not: OrderStatus.AWAITING_OPERATIONS_OFFER },
+        NOT: {
+          status: OrderStatus.CANCELLED,
+          offerExpiresAt: { not: null },
+          confirmedAt: null,
+        },
+      },
       include: orderInclude,
     });
     if (!row) throw missing();
@@ -977,39 +1460,45 @@ export class FulfillmentService {
         include: { delivery: true },
       });
       if (!row) throw missing();
-      const next = new Map<OrderStatus, OrderStatus>([
-        [OrderStatus.READY_FOR_PICKUP, OrderStatus.PICKED_UP],
-        [OrderStatus.PICKED_UP, OrderStatus.IN_DELIVERY],
-        [OrderStatus.IN_DELIVERY, OrderStatus.DELIVERED],
-        [OrderStatus.DELIVERED, OrderStatus.COMPLETED],
-      ]).get(row.status);
-      if (next !== input.toStatus) {
-        if (row.status === input.toStatus)
-          return adminOrder(await this.fullOrder(tx, id), this.clock.now());
-        throw fail("INVALID_ORDER_TRANSITION", "Operations transition is not allowed");
-      }
-      if (input.toStatus === OrderStatus.PICKED_UP)
+      if (row.status === input.toStatus)
+        return adminOrder(await this.fullOrder(tx, id), this.clock.now());
+      const from = deliveryStages.indexOf(row.status);
+      const to = deliveryStages.indexOf(input.toStatus);
+      if (from < 0 || to <= from)
+        throw fail(
+          "INVALID_ORDER_TRANSITION",
+          "Select a later delivery status on a confirmed order",
+        );
+      if (
+        await tx.orderCancellationRequest.findFirst({
+          where: { orderId: id, status: "PENDING" },
+          select: { id: true },
+        })
+      )
+        throw fail(
+          "CANCELLATION_PENDING",
+          "Resolve the cancellation request before advancing delivery",
+        );
+
+      const pickup = deliveryStages.indexOf(OrderStatus.PICKED_UP);
+      if (from < pickup && to >= pickup)
         await this.consumeReservations(tx, id, actorUserId);
-      if (input.toStatus === OrderStatus.COMPLETED) {
+      if (
+        input.toStatus === OrderStatus.DELIVERED ||
+        input.toStatus === OrderStatus.COMPLETED
+      ) {
         const reservation = await tx.commissionReservation.findUnique({
           where: { orderId: id },
-          select: { id: true },
+          select: { status: true },
         });
-        if (reservation) {
-          if (!input.note) {
-            throw fail(
-              "COMPLETION_EVIDENCE_REQUIRED",
-              "A completion evidence or verification reference is required",
-            );
-          }
+        if (reservation)
           await this.credits.settleOrderInTransaction(
             tx,
             id,
             actorUserId,
             requestId,
-            input.note ?? `verified-completion:${id}`,
+            input.note ?? `delivery-confirmed:${id}`,
           );
-        }
       }
       await this.setStatus(tx, id, row.status, input.toStatus, actorUserId, input.note);
       const deliveryStatus =
@@ -1017,10 +1506,11 @@ export class FulfillmentService {
           ? "PICKED_UP"
           : input.toStatus === OrderStatus.IN_DELIVERY
             ? "IN_TRANSIT"
-            : input.toStatus === OrderStatus.DELIVERED
+            : input.toStatus === OrderStatus.DELIVERED ||
+                input.toStatus === OrderStatus.COMPLETED
               ? "DELIVERED"
               : null;
-      if (row.delivery && deliveryStatus) {
+      if (row.delivery && deliveryStatus && row.delivery.status !== deliveryStatus) {
         await tx.delivery.update({
           where: { id: row.delivery.id },
           data: {
@@ -1030,10 +1520,11 @@ export class FulfillmentService {
             trackingReference: input.trackingReference,
             pickupLocationId: input.pickupLocationId,
             scheduledPickupAt: input.scheduledPickupAt,
-            pickedUpAt:
-              input.toStatus === OrderStatus.PICKED_UP ? this.clock.now() : undefined,
+            pickedUpAt: row.delivery.pickedUpAt ?? this.clock.now(),
             deliveredAt:
-              input.toStatus === OrderStatus.DELIVERED ? this.clock.now() : undefined,
+              deliveryStatus === "DELIVERED"
+                ? (row.delivery.deliveredAt ?? this.clock.now())
+                : undefined,
             statusHistory: {
               create: {
                 fromStatus: row.delivery.status,
@@ -1073,6 +1564,7 @@ export class FulfillmentService {
         !(
           [
             OrderStatus.PENDING_SUPPLIER_CONFIRMATION,
+            OrderStatus.AWAITING_CUSTOMER_CONFIRMATION,
             OrderStatus.CONFIRMED,
             OrderStatus.SUPPLIER_PREPARING,
             OrderStatus.READY_FOR_PICKUP,
@@ -1119,6 +1611,25 @@ export class FulfillmentService {
     const totals = new Map(
       accepted.map((item) => [item.requestItemId, item._sum.quantity ?? 0]),
     );
+    const simpleOrders = await tx.orderItem.groupBy({
+      by: ["requestItemId"],
+      where: {
+        order: {
+          requestId,
+          offerExpiresAt: { not: null },
+          confirmedAt: { not: null },
+          status: { notIn: ["CANCELLED", "FAILED", "RETURNED"] },
+        },
+      },
+      _sum: { quantity: true },
+    });
+    for (const row of simpleOrders) {
+      if (row.requestItemId)
+        totals.set(
+          row.requestItemId,
+          (totals.get(row.requestItemId) ?? 0) + (row._sum.quantity ?? 0),
+        );
+    }
     for (const item of request.items) {
       const next =
         (totals.get(item.id) ?? 0) >= item.quantity
@@ -1148,6 +1659,13 @@ export class FulfillmentService {
         )
         .map((item) => [item.requestItemId, item._sum.quantity ?? 0]),
     );
+    for (const row of simpleOrders) {
+      if (row.requestItemId)
+        orderedTotals.set(
+          row.requestItemId,
+          (orderedTotals.get(row.requestItemId) ?? 0) + (row._sum.quantity ?? 0),
+        );
+    }
     const fullyOrdered =
       complete &&
       request.items.every((item) => (orderedTotals.get(item.id) ?? 0) >= item.quantity);
@@ -1232,9 +1750,9 @@ export class FulfillmentService {
               allocationReleaseReason: reason,
             },
           });
-          if (order.requestId)
-            await this.recalculateRequestAllocation(tx, order.requestId, actorUserId);
         }
+        if (order.requestId && (order.acceptanceId || order.offerExpiresAt))
+          await this.recalculateRequestAllocation(tx, order.requestId, actorUserId);
       }
       await tx.orderCancellationRequest.update({
         where: { id: cancellationId },

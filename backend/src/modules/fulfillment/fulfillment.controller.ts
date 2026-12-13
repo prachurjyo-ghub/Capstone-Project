@@ -34,6 +34,25 @@ export function createFulfillmentController(service: FulfillmentService) {
       sendSuccess(res, await service.listAdmin(req.query as never), 200, req.requestId),
     getAdmin: async (req: Request, res: Response) =>
       sendSuccess(res, await service.getAdmin(id(req)), 200, req.requestId),
+    sendOffer: async (req: Request, res: Response) =>
+      sendSuccess(
+        res,
+        await service.sendCustomerOffer(
+          id(req),
+          req.body.deliveryCharge,
+          user(req),
+          req.requestId,
+        ),
+        200,
+        req.requestId,
+      ),
+    confirmOffer: async (req: Request, res: Response) =>
+      sendSuccess(
+        res,
+        await service.confirmCustomerOffer(id(req), user(req), req.requestId),
+        200,
+        req.requestId,
+      ),
     adminTransition: async (req: Request, res: Response) =>
       sendSuccess(
         res,

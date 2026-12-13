@@ -18,6 +18,7 @@ import {
   failureSchema,
   orderIdParamsSchema,
   orderListSchema,
+  sendOrderOfferSchema,
   returnDecisionSchema,
   returnInspectionSchema,
   returnParamsSchema,
@@ -52,6 +53,11 @@ export function createAdminFulfillmentRouter(
     "/orders/:id",
     validateRequest({ params: orderIdParamsSchema }),
     controller.getAdmin,
+  );
+  router.post(
+    "/orders/:id/send-offer",
+    validateRequest({ params: orderIdParamsSchema, body: sendOrderOfferSchema }),
+    controller.sendOffer,
   );
   router.post(
     "/orders/:id/transitions",
@@ -137,6 +143,11 @@ export function createCustomerFulfillmentRouter(
     "/:id",
     validateRequest({ params: orderIdParamsSchema }),
     controller.getCustomer,
+  );
+  router.post(
+    "/:id/confirm-offer",
+    validateRequest({ params: orderIdParamsSchema }),
+    controller.confirmOffer,
   );
   router.post(
     "/:id/cancellations",

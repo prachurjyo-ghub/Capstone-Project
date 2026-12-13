@@ -105,18 +105,26 @@ export function createApiRouter(
     maxCount: env.SUPPLIER_IMAGE_MAX_COUNT,
     maxBytes: env.SUPPLIER_IMAGE_MAX_BYTES,
   });
-  const requestService = new CustomerRequestService(database, requestAttachmentStorage);
   const matchingService = new MatchingService(
     database,
     requestAttachmentStorage,
     matchingClock,
   );
-  const commerceService = new CommerceService(database, matchingClock);
   const creditService = new CreditService(database, () => matchingClock.now());
   const fulfillmentService = new FulfillmentService(
     database,
     matchingClock,
     creditService,
+  );
+  const commerceService = new CommerceService(
+    database,
+    matchingClock,
+    fulfillmentService,
+  );
+  const requestService = new CustomerRequestService(
+    database,
+    requestAttachmentStorage,
+    fulfillmentService,
   );
   const purchaseRequestService = new PurchaseRequestService(
     database,

@@ -212,16 +212,19 @@ async function project(
   }
 
   if (
-    ["QUOTATION_SUBMITTED", "CANCELLATION_REQUESTED", "RETURN_REQUESTED"].includes(
-      event.eventType,
-    )
+    [
+      "QUOTATION_SUBMITTED",
+      "PURCHASE_AVAILABILITY_CONFIRMED",
+      "CANCELLATION_REQUESTED",
+      "RETURN_REQUESTED",
+    ].includes(event.eventType)
   ) {
     return {
       title:
-        event.eventType === "QUOTATION_SUBMITTED"
-          ? "Supplier quotation submitted"
-          : event.eventType === "CUSTOMER_OPTION_ACCEPTED"
-            ? "Customer accepted an option"
+        event.eventType === "PURCHASE_AVAILABILITY_CONFIRMED"
+          ? "Purchase request ready to price"
+          : event.eventType === "QUOTATION_SUBMITTED"
+            ? "Supplier quotation submitted"
             : event.eventType === "CANCELLATION_REQUESTED"
               ? "Cancellation review required"
               : "Return review required",
@@ -399,7 +402,9 @@ async function project(
   if (!customerUser && !businessId) return null;
   const recipients = [
     ...(customerUser ? [customerUser] : []),
-    ...(businessId ? await businessUsers(database, businessId) : []),
+    ...(businessId && event.eventType !== "ORDER_OFFER_SENT"
+      ? await businessUsers(database, businessId)
+      : []),
   ];
   const wording =
     event.eventType === "SOURCING_OPTION_PUBLISHED"
@@ -407,12 +412,14 @@ async function project(
           "New sourcing option",
           "Operations published a sourcing option for your request.",
         ]
-      : event.eventType === "ORDER_CREATED"
-        ? [
-            "Order created",
-            "Your accepted sourcing option has been converted to an order.",
-          ]
-        : ["Order updated", "An order fulfillment update is available in PartsArc."];
+      : event.eventType === "ORDER_OFFER_SENT"
+        ? ["Order ready to confirm", "Review the price and delivery charge in Orders."]
+        : event.eventType === "ORDER_CREATED"
+          ? [
+              "Order created",
+              "Your accepted sourcing option has been converted to an order.",
+            ]
+          : ["Order updated", "An order fulfillment update is available in PartsArc."];
   return {
     title: wording[0]!,
     body: wording[1]!,

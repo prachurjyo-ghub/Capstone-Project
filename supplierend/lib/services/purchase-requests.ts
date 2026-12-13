@@ -13,14 +13,13 @@ export function getPurchaseRequests(businessId: string) {
 export function confirmPurchaseRequest(
   businessId: string,
   requestId: string,
-  note?: string,
 ) {
   return apiRequest<FulfillmentOrder>(
     `/supplier/commerce/purchase-requests/${requestId}/confirm`,
     {
       method: "POST",
       headers: headers(businessId),
-      body: JSON.stringify(note ? { note } : {}),
+      body: JSON.stringify({}),
     },
   )
 }

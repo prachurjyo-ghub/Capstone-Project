@@ -46,16 +46,11 @@ export default function RequestsPage() {
   const [selected, setSelected] = useState<SourcingRequest | null>(null)
   const [drawerLoading, setDrawerLoading] = useState(false)
   const [quoteOpen, setQuoteOpen] = useState(false)
-  const [quoteForm, setQuoteForm] = useState({
-    brand: "",
-    condition: "New",
-    quantity: 1,
-    unitPrice: "",
-    preparationTime: "15–30 minutes",
-    validUntil: "",
-    compatibility: "",
-    supplierNotes: "",
-  })
+  const [prices, setPrices] = useState<Record<string, string>>({})
+  const [quantities, setQuantities] = useState<Record<string, number>>({})
+  const [supplierNotes, setSupplierNotes] = useState("")
+  const [offerKey, setOfferKey] = useState("")
+  const [sending, setSending] = useState(false)
 
   const load = async () => {
     setLoading(true)
@@ -114,27 +109,22 @@ export default function RequestsPage() {
 
   async function handleQuoteSubmit(e: React.FormEvent) {
     e.preventDefault()
-    if (!selected) return
-    if (!membership) return
-    const result = await submitQuote({
-      requestId: selected.id,
-      requestItemId: selected.requestItemId ?? "",
-      part: selected.part,
-      brand: quoteForm.brand,
-      condition: quoteForm.condition,
-      quantity: quoteForm.quantity,
-      unitPrice: quoteForm.unitPrice,
-      preparationTime: quoteForm.preparationTime,
-      prepTime: quoteForm.preparationTime,
-      validUntil: quoteForm.validUntil,
-      compatibility: quoteForm.compatibility,
-      supplierNotes: quoteForm.supplierNotes,
-    }, membership.business.id)
-    if (result.ok) {
-      toast(`Quotation submitted for ${selected.requestNumber ?? selected.id}.`)
+    if (!selected || !membership || sending) return
+    if (!selected.items?.some((item) => (quantities[item.id] ?? item.quantity) > 0)) {
+      toast.error("Enter availability for at least one part.")
+      return
+    }
+    setSending(true)
+    try {
+      await submitQuote(selected, prices, quantities, supplierNotes, membership.business.id, offerKey)
+      toast.success("Quotation sent to PartsArc. Commission credits reserved.")
       setQuoteOpen(false)
       setSelected(null)
       await load()
+    } catch (error) {
+      toast.error(errorMessage(error))
+    } finally {
+      setSending(false)
     }
   }
 
@@ -346,16 +336,6 @@ export default function RequestsPage() {
                   </h3>
                   <p className="leading-relaxed text-muted-text">{selected.note}</p>
                 </div>
-                <div>
-                  <h3 className="mb-3 font-heading text-xs font-bold uppercase tracking-wide text-muted-text">
-                    Before you quote
-                  </h3>
-                  <p className="text-xs leading-relaxed text-muted-text">
-                    Confirm the exact brand, condition, available quantity,
-                    compatibility information and realistic preparation time.
-                    Routine used-part quotations follow the established publication flow; operations can still intervene for exceptions.
-                  </p>
-                </div>
               </div>
               <SheetFooter className="sticky bottom-0 flex-row gap-2.5 border-t border-line bg-surface px-6 py-4">
                 <PortalButton className="flex-1" onClick={handleSkip}>
@@ -364,8 +344,12 @@ export default function RequestsPage() {
                 <PortalButton
                   className="flex-1"
                   variant="primary"
+                  disabled={!selected.items?.length || !selected.responseDeadlineAt || ["quoted", "skipped"].includes(selected.status)}
                   onClick={() => {
-                    setQuoteForm((f) => ({ ...f, quantity: selected.qty }))
+                    setPrices({})
+                    setQuantities({})
+                    setSupplierNotes("")
+                    setOfferKey(crypto.randomUUID())
                     setQuoteOpen(true)
                   }}
                 >
@@ -377,7 +361,7 @@ export default function RequestsPage() {
         </SheetContent>
       </Sheet>
 
-      <Dialog open={quoteOpen} onOpenChange={setQuoteOpen}>
+      <Dialog open={quoteOpen} onOpenChange={(open) => { if (!sending) setQuoteOpen(open) }}>
         <DialogContent
           className="max-h-[94vh] overflow-auto sm:max-w-[650px]"
           showCloseButton
@@ -389,122 +373,52 @@ export default function RequestsPage() {
             </DialogTitle>
           </DialogHeader>
           <form onSubmit={handleQuoteSubmit}>
-            <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
-              <Field label="Brand *">
-                <FormControl
-                  required
-                  placeholder="e.g. Advics"
-                  value={quoteForm.brand}
-                  onChange={(e) =>
-                    setQuoteForm((f) => ({ ...f, brand: e.target.value }))
-                  }
-                />
-              </Field>
-              <Field label="Condition *">
-                <FormSelect
-                  required
-                  value={quoteForm.condition}
-                  onChange={(e) =>
-                    setQuoteForm((f) => ({ ...f, condition: e.target.value }))
-                  }
-                >
-                  <option>New</option>
-                  <option>Reconditioned</option>
-                  <option>Used</option>
-                </FormSelect>
-              </Field>
-              <Field label="Available quantity *">
-                <FormControl
-                  required
-                  type="number"
-                  min={1}
-                  value={quoteForm.quantity}
-                  onChange={(e) =>
-                    setQuoteForm((f) => ({
-                      ...f,
-                      quantity: Number(e.target.value),
-                    }))
-                  }
-                />
-              </Field>
-              <Field label="Your unit price *">
-                <FormControl
-                  required
-                  inputMode="numeric"
-                  placeholder="৳ 0"
-                  value={quoteForm.unitPrice}
-                  onChange={(e) =>
-                    setQuoteForm((f) => ({ ...f, unitPrice: e.target.value }))
-                  }
-                />
-              </Field>
-              <Field label="Preparation time *">
-                <FormSelect
-                  value={quoteForm.preparationTime}
-                  onChange={(e) =>
-                    setQuoteForm((f) => ({
-                      ...f,
-                      preparationTime: e.target.value,
-                    }))
-                  }
-                >
-                  <option>15–30 minutes</option>
-                  <option>30–60 minutes</option>
-                  <option>1–2 hours</option>
-                  <option>Same day</option>
-                </FormSelect>
-              </Field>
-              <Field label="Availability valid until">
-                <FormControl
-                  required
-                  type="date"
-                  value={quoteForm.validUntil}
-                  onChange={(e) =>
-                    setQuoteForm((f) => ({ ...f, validUntil: e.target.value }))
-                  }
-                />
-              </Field>
-              <Field
-                label="Compatibility information"
-                full
-                hint="State what you verified. Do not claim confirmed fitment without supporting details."
-              >
-                <Textarea
-                  rows={3}
-                  placeholder="Part number, variant, fitment checks or clarification"
-                  value={quoteForm.compatibility}
-                  onChange={(e) =>
-                    setQuoteForm((f) => ({
-                      ...f,
-                      compatibility: e.target.value,
-                    }))
-                  }
-                />
-              </Field>
-              <Field
-                label="Condition, warranty and supplier notes"
-                full
-                hint="Disclose used-part condition accurately and include any applicable warranty terms."
-              >
-                <Textarea
-                  rows={3}
-                  placeholder="Condition details, warranty coverage, exclusions or delivery notes"
-                  value={quoteForm.supplierNotes}
-                  onChange={(e) =>
-                    setQuoteForm((f) => ({
-                      ...f,
-                      supplierNotes: e.target.value,
-                    }))
-                  }
-                />
+            <div className="grid gap-4">
+              {selected?.items?.map((item) => {
+                const quantity = quantities[item.id] ?? item.quantity
+                return (
+                  <fieldset key={item.id} className="grid gap-3 sm:grid-cols-2">
+                    <legend className="mb-2 font-bold">{item.description || "Requested part"}</legend>
+                    <Field label={`Available quantity (requested ${item.quantity})`}>
+                      <FormControl
+                        type="number"
+                        min={0}
+                        max={item.quantity}
+                        value={quantity}
+                        onChange={(event) => setQuantities((current) => ({
+                          ...current,
+                          [item.id]: Number(event.target.value),
+                        }))}
+                      />
+                    </Field>
+                    <Field label="Unit price (৳)">
+                      <FormControl
+                        required={quantity > 0}
+                        disabled={quantity === 0}
+                        type="number"
+                        min="0.01"
+                        step="0.01"
+                        inputMode="decimal"
+                        value={prices[item.id] ?? ""}
+                        onChange={(event) => setPrices((current) => ({
+                          ...current,
+                          [item.id]: event.target.value,
+                        }))}
+                      />
+                    </Field>
+                  </fieldset>
+                )
+              })}
+              <Field label="Condition or fitment notes (optional)">
+                <Textarea rows={2} value={supplierNotes} onChange={(event) => setSupplierNotes(event.target.value)} />
               </Field>
             </div>
             <DialogFooter className="mt-4 gap-2 sm:justify-end">
-              <PortalButton type="button" onClick={() => setQuoteOpen(false)}>
+              <PortalButton type="button" disabled={sending} onClick={() => setQuoteOpen(false)}>
                 Cancel
               </PortalButton>
-              <PortalButton type="submit" variant="primary">
-                Submit quotation
+              <PortalButton type="submit" variant="primary" disabled={sending}>
+                {sending ? "Sending…" : "Confirm and send quotation"}
               </PortalButton>
             </DialogFooter>
           </form>

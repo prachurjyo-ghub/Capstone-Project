@@ -15,6 +15,7 @@ import { randomUUID } from "node:crypto";
 import { AppError } from "../../shared/errors/app-error.js";
 import { recordAudit } from "../auth/audit.service.js";
 import { enqueueOutbox } from "../communications/outbox.service.js";
+import type { FulfillmentService } from "../fulfillment/fulfillment.service.js";
 import type { MatchingClock } from "../matching/matching-clock.js";
 import { hasCurrentSupplierEntitlement } from "../subscriptions/subscription-access.js";
 import type {
@@ -240,6 +241,7 @@ export class CommerceService {
   constructor(
     private readonly database: PrismaClient,
     private readonly clock: MatchingClock,
+    private readonly fulfillment: FulfillmentService,
   ) {}
 
   private async assertMembership(tx: Tx, userId: string, businessId: string) {
@@ -430,8 +432,27 @@ export class CommerceService {
   ) {
     const now = this.clock.now();
     return this.database.$transaction(async (tx) => {
-      await lock(tx, "supplier_request_assignments", input.assignmentId);
       await this.assertMembership(tx, userId, businessId);
+      if (input.submitOfferKey) {
+        const target = await tx.supplierRequestAssignment.findFirst({
+          where: { id: input.assignmentId, businessId },
+          select: { requestId: true },
+        });
+        if (!target) throw notFound("Supplier assignment was not found");
+        await lock(tx, "sourcing_requests", target.requestId);
+        const prior = await tx.quotation.findUnique({
+          where: {
+            businessId_submissionKey: { businessId, submissionKey: input.submitOfferKey },
+          },
+          include: quoteInclude,
+        });
+        if (prior) {
+          if (prior.assignmentId !== input.assignmentId)
+            throw conflict("Idempotency key was already used", "IDEMPOTENCY_CONFLICT");
+          return supplierQuote(prior);
+        }
+      }
+      await lock(tx, "supplier_request_assignments", input.assignmentId);
       const assignment = await this.assertSupplierAssignment(
         tx,
         businessId,
@@ -495,6 +516,16 @@ export class CommerceService {
         requestId,
         metadata: { businessId, sourcingRequestId: assignment.requestId },
       });
+      if (input.submitOfferKey)
+        return this.submitQuotation(
+          userId,
+          businessId,
+          quote.id,
+          input.submitOfferKey,
+          requestId,
+          true,
+          tx,
+        );
       return supplierQuote(
         await tx.quotation.findUniqueOrThrow({
           where: { id: quote.id },
@@ -624,9 +655,19 @@ export class CommerceService {
     id: string,
     idempotencyKey: string,
     requestId?: string,
+    operationsOffer = false,
+    transaction?: Tx,
   ) {
     const now = this.clock.now();
-    return this.database.$transaction(async (tx) => {
+    const submit = async (tx: Tx) => {
+      if (operationsOffer) {
+        const target = await tx.quotation.findFirst({
+          where: { id, businessId },
+          select: { requestId: true },
+        });
+        if (!target) throw notFound("Quotation was not found");
+        await lock(tx, "sourcing_requests", target.requestId);
+      }
       await lock(tx, "quotations", id);
       await this.assertMembership(tx, userId, businessId);
       const quote = await tx.quotation.findFirst({
@@ -681,6 +722,13 @@ export class CommerceService {
         },
       });
       if (previous) {
+        await this.fulfillment.cancelPendingOffers(
+          tx,
+          { quotationId: previous.id },
+          userId,
+          requestId ?? quote.requestId,
+          "Supplier submitted a newer quotation revision",
+        );
         await tx.quotation.update({
           where: { id: previous.id },
           data: { status: QuotationStatus.SUPERSEDED },
@@ -718,7 +766,41 @@ export class CommerceService {
           },
         });
       }
-      if (assignment.request.requestType === SourcingRequestType.USED_PART_RFQ) {
+      if (operationsOffer) {
+        const order = await this.fulfillment.stageUsedQuotation(
+          tx,
+          quote.id,
+          userId,
+          requestId ?? quote.requestId,
+        );
+        if (assignment.request.status === SourcingRequestStatus.MATCHING) {
+          await tx.sourcingRequest.update({
+            where: { id: quote.requestId },
+            data: { status: SourcingRequestStatus.QUOTING, version: { increment: 1 } },
+          });
+          await tx.requestStatusHistory.create({
+            data: {
+              requestId: quote.requestId,
+              fromStatus: assignment.request.status,
+              toStatus: SourcingRequestStatus.QUOTING,
+              actorUserId: userId,
+              note: "Supplier quotation ready for delivery pricing",
+            },
+          });
+        }
+        await enqueueOutbox(tx, {
+          eventType: "QUOTATION_SUBMITTED",
+          aggregateType: "SOURCING_REQUEST",
+          aggregateId: quote.requestId,
+          eventKey: `used-rfq:${quote.requestId}:quotation:${quote.id}`,
+          payload: {
+            businessId,
+            requestId: quote.requestId,
+            quotationId: quote.id,
+            orderId: order.id,
+          },
+        });
+      } else if (assignment.request.requestType === SourcingRequestType.USED_PART_RFQ) {
         const primaryItems = quote.items.filter((item) => !item.alternativeToItemId);
         const previousOption = await tx.sourcingOption.findFirst({
           where: {
@@ -870,7 +952,8 @@ export class CommerceService {
       return supplierQuote(
         await tx.quotation.findUniqueOrThrow({ where: { id }, include: quoteInclude }),
       );
-    });
+    };
+    return transaction ? submit(transaction) : this.database.$transaction(submit);
   }
 
   async createRevision(
@@ -993,6 +1076,12 @@ export class CommerceService {
   ) {
     const now = this.clock.now();
     return this.database.$transaction(async (tx) => {
+      const target = await tx.quotation.findUnique({
+        where: { id },
+        select: { requestId: true },
+      });
+      if (!target) throw notFound("Quotation was not found");
+      await lock(tx, "sourcing_requests", target.requestId);
       await lock(tx, "quotations", id);
       await this.assertMembership(tx, userId, businessId);
       const quote = await tx.quotation.findFirst({ where: { id, businessId } });
@@ -1021,6 +1110,13 @@ export class CommerceService {
           actorUserId: userId,
         },
       });
+      await this.fulfillment.cancelPendingOffers(
+        tx,
+        { quotationId: id },
+        userId,
+        requestId ?? id,
+        "Supplier withdrew the quotation",
+      );
       await this.invalidateOptions(
         tx,
         id,
@@ -1189,6 +1285,12 @@ export class CommerceService {
 
   async rejectQuotation(adminId: string, id: string, reason: string, requestId?: string) {
     return this.database.$transaction(async (tx) => {
+      const target = await tx.quotation.findUnique({
+        where: { id },
+        select: { requestId: true },
+      });
+      if (!target) throw notFound("Quotation was not found");
+      await lock(tx, "sourcing_requests", target.requestId);
       await lock(tx, "quotations", id);
       const quote = await tx.quotation.findUnique({ where: { id } });
       if (!quote) throw notFound("Quotation was not found");
@@ -1219,6 +1321,13 @@ export class CommerceService {
           actorUserId: adminId,
         },
       });
+      await this.fulfillment.cancelPendingOffers(
+        tx,
+        { quotationId: id },
+        adminId,
+        requestId ?? id,
+        "Operations rejected the quotation",
+      );
       await recordAudit(tx, {
         actorUserId: adminId,
         action: "QUOTATION_REJECTED",
@@ -1245,6 +1354,11 @@ export class CommerceService {
         where: { id: input.quotationId, requestId },
         include: {
           items: true,
+          orders: {
+            where: { offerExpiresAt: { not: null } },
+            select: { id: true },
+            take: 1,
+          },
           business: {
             select: {
               status: true,
@@ -1254,6 +1368,8 @@ export class CommerceService {
         },
       });
       if (!quote) throw notFound("Quotation was not found");
+      if (quote.orders.length)
+        throw conflict("Send this offer from Orders", "USE_ORDER_OFFER");
       if (
         !(
           [
@@ -1952,6 +2068,25 @@ export class CommerceService {
         ).includes(option.request.status)
       )
         throw conflict("Option is no longer actionable", "OPTION_NOT_ACTIONABLE");
+      const existingOffer = await tx.order.findFirst({
+        where: {
+          requestId: option.requestId,
+          offerExpiresAt: { not: null },
+          confirmedAt: { not: null },
+          status: { notIn: ["CANCELLED", "FAILED", "RETURNED"] },
+          items: {
+            some: {
+              requestItemId: { in: option.lines.map((line) => line.requestItemId) },
+            },
+          },
+        },
+        select: { id: true },
+      });
+      if (existingOffer)
+        throw conflict(
+          "An order already covers these items",
+          "ORDER_ITEMS_ALREADY_CONFIRMED",
+        );
       let delivery: Prisma.InputJsonValue;
       if (input.deliveryAddressId) {
         const address = await tx.customerAddress.findFirst({

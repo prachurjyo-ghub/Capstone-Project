@@ -98,10 +98,28 @@ function EmptyCard({
 }
 
 function Overview() {
-  const { requests, sourcingOptions, setDialog, setDashboardView, customer } =
-    useSite();
+  const {
+    requests,
+    sourcingOptions,
+    orders,
+    setDialog,
+    setDashboardView,
+    customer,
+  } = useSite();
   const count = requests.length;
   const recent = requests.slice(0, 3);
+  const offers = orders.filter(
+    (order) => order.status === "AWAITING_CUSTOMER_CONFIRMATION",
+  );
+  const deliveries = orders.filter((order) =>
+    [
+      "CONFIRMED",
+      "SUPPLIER_PREPARING",
+      "READY_FOR_PICKUP",
+      "PICKED_UP",
+      "IN_DELIVERY",
+    ].includes(order.status),
+  );
   return (
     <section aria-labelledby="dashboard-overview">
       <PanelHeader
@@ -119,14 +137,19 @@ function Overview() {
           },
           {
             label: "Quotations to review",
-            value: sourcingOptions.length,
-            note: "Published by operations",
+            value:
+              offers.length +
+              sourcingOptions.filter((option) => option.status === "PUBLISHED")
+                .length,
+            note: offers.length
+              ? "Confirm in Orders & Tracking"
+              : "Published by operations",
             icon: FiFileText,
           },
           {
             label: "Current deliveries",
-            value: 0,
-            note: "No live fulfillment data yet",
+            value: deliveries.length,
+            note: "Orders in progress",
             icon: FiTruck,
           },
         ].map((item) => (
@@ -497,10 +520,19 @@ function QuotesView() {
   );
 }
 
+function orderStatusLabel(status: string) {
+  if (status === "AWAITING_CUSTOMER_CONFIRMATION") return "Ready to confirm";
+  return status
+    .toLowerCase()
+    .replaceAll("_", " ")
+    .replace(/^./, (char) => char.toUpperCase());
+}
+
 function TrackingView() {
   const {
     orders,
     setDialog,
+    confirmOrderOffer,
     requestOrderCancellation,
     requestOrderReturn,
     showToast,
@@ -508,7 +540,10 @@ function TrackingView() {
   const [selected, setSelected] = useState("");
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
-  const current = orders.find((item) => item.id === selected) ?? orders[0];
+  const current =
+    orders.find((item) => item.id === selected) ??
+    orders.find((item) => item.status === "AWAITING_CUSTOMER_CONFIRMATION") ??
+    orders[0];
   const canCancel =
     current &&
     [
@@ -519,6 +554,15 @@ function TrackingView() {
     ].includes(current.status);
   const canReturn =
     current && ["DELIVERED", "COMPLETED"].includes(current.status);
+
+  async function confirmOffer() {
+    if (!current || busy) return;
+    setBusy(true);
+    const error = await confirmOrderOffer(current.id);
+    setBusy(false);
+    if (error) showToast(error);
+    else setSelected(current.id);
+  }
 
   async function submitRequest(kind: "cancel" | "return") {
     if (!current || reason.trim().length < 3) {
@@ -538,8 +582,8 @@ function TrackingView() {
     <section>
       <PanelHeader
         eyebrow="ORDERS & TRACKING"
-        title="Follow confirmed fulfillment."
-        description="Accepted sourcing options appear here after operations creates an order. Estimates are conditional and no live GPS is implied."
+        title="Orders & delivery"
+        description="Review offers, confirm your total and track delivery."
       />
       {current ? (
         <div className="dash-card mt-5 p-6">
@@ -547,12 +591,13 @@ function TrackingView() {
             Choose an order
             <select
               className="field-control max-w-lg"
-              value={selected || current.id}
+              value={current.id}
               onChange={(event) => setSelected(event.target.value)}
             >
               {orders.map((item) => (
                 <option key={item.id} value={item.id}>
-                  {item.orderNumber} · {item.items[0]?.description}
+                  {item.orderNumber} · {item.items[0]?.description} ·{" "}
+                  {orderStatusLabel(item.status)}
                 </option>
               ))}
             </select>
@@ -560,7 +605,7 @@ function TrackingView() {
           <div className="mt-6 flex flex-wrap items-start justify-between gap-4">
             <div>
               <span className="status-pill">
-                {current.status.replaceAll("_", " ")}
+                {orderStatusLabel(current.status)}
               </span>
               <h3 className="mt-3 font-heading text-xl font-extrabold">
                 {current.orderNumber}
@@ -573,6 +618,36 @@ function TrackingView() {
             </div>
             <strong className="text-xl">৳{current.customerTotal}</strong>
           </div>
+          {current.status === "AWAITING_CUSTOMER_CONFIRMATION" && (
+            <div className="mt-5 flex flex-wrap items-center justify-between gap-4 rounded-xl border border-[var(--line)] bg-[var(--surface-soft)] p-4">
+              <div>
+                <b>
+                  {current.offerExpired ? "Offer expired" : "Ready to confirm"}
+                </b>
+                <p className="text-sm text-[var(--muted)]">
+                  Includes ৳{current.deliveryCharge} delivery
+                </p>
+                {current.offerExpiresAt && !current.offerExpired && (
+                  <p className="text-xs text-[var(--muted)]">
+                    Offer valid until{" "}
+                    {new Date(current.offerExpiresAt).toLocaleString("en-BD", {
+                      timeZone: "Asia/Dhaka",
+                    })}
+                  </p>
+                )}
+              </div>
+              {!current.offerExpired && (
+                <button
+                  type="button"
+                  className="secondary-button"
+                  disabled={busy}
+                  onClick={() => void confirmOffer()}
+                >
+                  {busy ? "Confirming…" : "Confirm order"}
+                </button>
+              )}
+            </div>
+          )}
           {current.status === "PENDING_SUPPLIER_CONFIRMATION" && (
             <p className="mt-5 rounded-xl bg-amber-50 p-4 text-sm text-amber-900 dark:bg-amber-950/30 dark:text-amber-200">
               External-source availability is still being confirmed. The order
@@ -601,9 +676,7 @@ function TrackingView() {
               >
                 <span className="absolute -left-[33px] top-5 size-4 rounded-full bg-[#2478f2]" />
                 <div className="flex flex-wrap justify-between gap-2">
-                  <b className="text-sm">
-                    {entry.toStatus.replaceAll("_", " ")}
-                  </b>
+                  <b className="text-sm">{orderStatusLabel(entry.toStatus)}</b>
                   <time className="text-xs text-[var(--muted)]">
                     {new Date(entry.at).toLocaleString()}
                   </time>
@@ -2003,7 +2076,10 @@ export function DashboardPage() {
               )}
             </button>
           ))}
-          <Link href="/garage-reports" className="dashboard-nav-item"><FiTool size={18} aria-hidden="true" /><span>Garage Reports</span></Link>
+          <Link href="/garage-reports" className="dashboard-nav-item">
+            <FiTool size={18} aria-hidden="true" />
+            <span>Garage Reports</span>
+          </Link>
         </nav>
         <div className="min-w-0">
           {dashboardView === "overview" && <Overview />}
