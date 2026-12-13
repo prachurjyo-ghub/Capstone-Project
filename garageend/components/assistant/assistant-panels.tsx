@@ -605,6 +605,7 @@ function RepairCard({ repair, panel }: { repair: Repair; panel: PanelProps }) {
 
 export function RepairPanel(props: PanelProps) {
   const { session, busy, run } = props;
+  const repairs = session.repairs.filter((repair) => !repair.partsChange);
   const [showForm, setShowForm] = useState(false);
   function create(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -661,13 +662,13 @@ export function RepairPanel(props: PanelProps) {
             </button>
           </form>
         )}
-        {!session.repairs.length && !showForm && (
+        {!repairs.length && !showForm && (
           <div className="assistant-placeholder">
             No repair activity has been recorded.
           </div>
         )}
       </section>
-      {session.repairs.map((repair) => (
+      {repairs.map((repair) => (
         <RepairCard key={repair.id} repair={repair} panel={props} />
       ))}
     </div>

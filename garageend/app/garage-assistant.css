@@ -8,10 +8,14 @@
 .assistant-hero p { color: #d5e9f0; margin-top: 9px; }
 .assistant-actions, .assistant-tabs, .assistant-choice, .assistant-upload { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .assistant-actions .button, .assistant-upload .button { display: inline-flex; align-items: center; gap: 7px; }
+.assistant-intake-fields { margin: 0; padding: 0; border: 0; min-width: 0; }
+.assistant-intake-demos { display: grid; gap: 8px; }
+.assistant-intake-demos .assistant-section-title { margin: 0; }
+.assistant-intake-demos h3, .assistant-intake-demos p { margin: 0; }
+.assistant-demo-choices .button { display: grid; min-width: 140px; flex: 1; gap: 3px; justify-items: start; text-align: left; }
+.assistant-demo-choices .button span { color: var(--muted); font-size: .85em; }
 .assistant-notice, .assistant-progress { border: 1px solid var(--line); border-radius: 12px; background: var(--paper); padding: 11px 14px; display: flex; flex-wrap: wrap; gap: 6px 13px; align-items: center; color: var(--muted); }
-.assistant-notice strong { color: var(--ink); }
-.assistant-notice.warning { border-inline-start: 3px solid #bc7c1b; }
-.assistant-notice:not(.warning) { border-inline-start: 3px solid var(--assistant-accent); }
+.assistant-notice { border-inline-start: 3px solid var(--assistant-accent); }
 .assistant-progress svg { animation: assistant-spin 1.2s linear infinite; }
 @keyframes assistant-spin { to { transform: rotate(360deg); } }
 .assistant-tabs { gap: 4px; padding: 4px; width: fit-content; max-width: 100%; border: 1px solid var(--line); border-radius: 12px; background: var(--paper); }
@@ -107,4 +111,19 @@
   .assistant-print section { break-inside: avoid; }
   .assistant-print dl div { display: flex; gap: 8px; }
   .assistant-print dd { margin: 0; }
+}
+
+.parts-change-report, .parts-change-report-entry { display: grid; gap: 8px; min-width: 0; }
+.parts-change-report-entry { padding-block: 8px; border-top: 1px solid var(--line); }
+.parts-change-report figure { margin: 0; min-width: 0; }
+.parts-change-report figcaption { margin-top: 4px; color: var(--muted); font-size: .85em; }
+.parts-change-photos { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.parts-change-photo { display: block; width: 100%; height: auto; aspect-ratio: 4 / 3; object-fit: contain; background: var(--paper); border: 1px solid var(--line); border-radius: 8px; }
+@media (max-width: 450px) {
+  .assistant-flow .parts-change-photos:has(.assistant-repair-stage) { grid-template-columns: minmax(0, 1fr); }
+}
+@media print {
+  .parts-change-action { display: none !important; }
+  .parts-change-report-entry { break-inside: avoid; }
+  .parts-change-photo { max-height: 155px; }
 }

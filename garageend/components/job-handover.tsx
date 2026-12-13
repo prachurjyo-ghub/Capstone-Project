@@ -5,6 +5,7 @@ import { FiArrowRight, FiCheck, FiImage, FiVideo } from "react-icons/fi";
 import { downloadEvidence, jobAction, type Job, type PartsAvailability } from "./workspace-state";
 import { formatMoney, parseAmount } from "./finance";
 import { GarageSelect } from "./ui/select";
+import { PartsChangeReport } from "./assistant/parts-change";
 
 const tabs = ["Report", "Quotation", "Evidence"] as const;
 const availabilityOptions: PartsAvailability[] = ["Customer supplies parts", "Can source on request", "Availability to be confirmed"];
@@ -54,6 +55,7 @@ export function JobHandover({ job }: { job: Job }) {
           <h4>Inspection report</h4>
           <p>{report.summary}</p>
           {report.findings.map((finding, index) => <div className="finding-read" key={index}><strong>{finding.component}</strong><p>{finding.issue}</p><span>{finding.nextStep}</span>{report.evidence.filter((file) => finding.evidenceIds?.includes(file.id)).map((file) => <button key={file.id} type="button" className="text-button" onClick={() => downloadEvidence(job.id, file)}>{file.name}</button>)}</div>)}
+          <PartsChangeReport jobId={job.id} changes={job.partsChanges} />
           {job.status === "Ready for review" && <button className="button secondary full" type="button" onClick={() => update({ action: "return" }, "Report returned for edits.")}>Return for edits</button>}
           {linkedCustomer && job.status === "Ready for review" && <button className="button primary full" type="button" onClick={() => update({ action: "share" }, "Inspection report shared.")}>Share inspection report</button>}
           {!linkedCustomer && <p className="muted">Review this report with the walk-in customer at the garage.</p>}

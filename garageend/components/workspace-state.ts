@@ -13,6 +13,15 @@ export type AiModel = { name: "damage" | "parts" | "tyres"; available: boolean; 
 export type PartsAvailability = "Customer supplies parts" | "Can source on request" | "Availability to be confirmed";
 export type Quotation = { labour: number; parts: string[]; availability: PartsAvailability; note: string; status: "Draft" | "Ready to hand over" };
 export type FinanceEntry = { id: string; kind: "Revenue" | "Expense"; amount: number; description: string; date: string };
+export type PartsChangeSummary = {
+  id: string;
+  part: string;
+  reason: string;
+  notes: string;
+  confirmedAt: string;
+  partsChangeDemo?: string | null;
+  media: { id: string; stage: string }[];
+};
 export type Job = {
   id: string;
   version: number;
@@ -24,6 +33,8 @@ export type Job = {
   mechanicId: string;
   status: JobStatus;
   report?: Report;
+  assistantSessionId?: string | null;
+  partsChanges?: PartsChangeSummary[];
   aiInspection?: AiInspection | null;
   sharedEvidence?: string[];
   quotation?: Quotation;
@@ -188,8 +199,8 @@ export async function downloadEvidence(id: string, evidence: Evidence) {
     notify();
   }
 }
-export async function evidenceObjectUrl(id: string, fileId: string) {
-  const response = await request(jobPath(id) + "/evidence/" + encodeURIComponent(fileId));
+export async function evidenceObjectUrl(id: string, fileId: string, scope: "evidence" | "parts-change-photos" = "evidence") {
+  const response = await request(jobPath(id) + "/" + scope + "/" + encodeURIComponent(fileId));
   if (!response.ok) await responseData(response);
   return URL.createObjectURL(await response.blob());
 }

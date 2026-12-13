@@ -4,12 +4,14 @@ import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import request from "supertest";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import sharp from "sharp";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createApp } from "../src/app.js";
 import { loadEnv } from "../src/config/env.js";
 import { createLogger } from "../src/config/logger.js";
 import { prisma } from "../src/config/prisma.js";
 import { hashPassword } from "../src/modules/auth/password.js";
+import { GeminiAssistant } from "../src/modules/garages/assistant/gemini.service.js";
 
 const suffix = randomUUID().slice(0, 8);
 const email = (name: string) => `${name}-${suffix}@assistant.test`;
@@ -258,6 +260,290 @@ describe("Garage Mechanic Assistant", () => {
           complaint: "Pedal vibration",
         }),
       );
+  });
+
+  it("starts an assigned job with an always-available demo and sends only sample context for analysis", async () => {
+    const live = createApp(
+      { ...env, NODE_ENV: "test", GEMINI_API_KEY: "test-stub-key" },
+      log,
+    );
+    const overview = await client(unavailable)
+      .get(path("/overview"))
+      .set(auth(mechanicToken))
+      .expect(200);
+    expect(overview.body.data.demos).toEqual([]);
+    expect(
+      overview.body.data.intakeDemos.map(({ label }: { label: string }) => label),
+    ).toEqual(["Demo 1", "Demo 2", "Demo 3"]);
+    const membership = await prisma.garageMembership.findUniqueOrThrow({
+      where: { username: `mechanic-${suffix}` },
+    });
+    const vehicle = "Private job vehicle";
+    const concern = "Private statement from the customer";
+    const job = await client()
+      .post(env.API_PREFIX + "/garage/jobs")
+      .set(auth(ownerToken))
+      .send({
+        vehicle,
+        registration: "DEMO-ASSIGNMENT-01",
+        service: "Diagnostics",
+        concern,
+        mechanicId: membership.id,
+      })
+      .expect(201);
+    const preset = overview.body.data.intakeDemos[0];
+    const started = await client(live)
+      .post(path("/sessions"))
+      .set(auth(mechanicToken))
+      .send({
+        mode: "job",
+        jobId: job.body.data.id,
+        details: { complaint: concern },
+        demo: preset.key,
+      })
+      .expect(201);
+    const session = path(`/sessions/${started.body.data.id}`);
+    const loaded = await client(live).get(session).set(auth(mechanicToken)).expect(200);
+    expect(loaded.body.data).toMatchObject({
+      details: preset.details,
+      intakeDemo: preset.key,
+      job: { id: job.body.data.id },
+    });
+    expect(loaded.body.data.details).not.toHaveProperty("intakeDemo");
+
+    const result = {
+      summary: "Review the sample fuel economy measurements.",
+      causes: [],
+      checks: [],
+      contradictions: [],
+      safetyConcerns: [],
+      moreInformationRequired: true,
+      informationNeeded: ["Measured fuel economy"],
+    };
+    const analysis = vi
+      .spyOn(GeminiAssistant.prototype, "reviewDiagnostics")
+      .mockResolvedValue(result);
+    try {
+      await client(live)
+        .post(session + "/analyses")
+        .set(auth(mechanicToken))
+        .send({ kind: "DIAGNOSTIC" })
+        .expect(200)
+        .expect(({ body }) => {
+          expect(body.data).toMatchObject({ status: "COMPLETED", mock: false, result });
+        });
+      expect(analysis).toHaveBeenCalledExactlyOnceWith(
+        preset.details,
+        expect.objectContaining({
+          ...preset.details,
+          scenario: "Fictional workshop demo",
+        }),
+      );
+      expect(JSON.stringify(analysis.mock.calls)).not.toContain(concern);
+      expect(JSON.stringify(analysis.mock.calls)).not.toContain(vehicle);
+    } finally {
+      analysis.mockRestore();
+    }
+  });
+
+  it("saves manual parts-change photos to the internal job report without an AI provider", async () => {
+    const membership = await prisma.garageMembership.findUniqueOrThrow({
+      where: { username: `mechanic-${suffix}` },
+    });
+    const job = await client()
+      .post(env.API_PREFIX + "/garage/jobs")
+      .set(auth(ownerToken))
+      .send({
+        vehicle: "Toyota Corolla",
+        registration: "PARTS-CHANGE-01",
+        service: "Routine service",
+        concern: "Replace the filter",
+        mechanicId: membership.id,
+      })
+      .expect(201);
+    const jobId = job.body.data.id;
+    const started = await client(unavailable)
+      .post(path("/sessions"))
+      .set(auth(mechanicToken))
+      .send({ mode: "job", jobId, details: {} })
+      .expect(201);
+    const session = path(`/sessions/${started.body.data.id}`);
+    const repair = await client(unavailable)
+      .post(session + "/repairs")
+      .set(auth(mechanicToken))
+      .send({
+        part: "Engine air filter",
+        reason: "Replaced the clogged filter",
+        partsChange: true,
+      })
+      .expect(201);
+    const repairId = repair.body.data.id;
+    const confirm = () =>
+      client(unavailable)
+        .post(session + `/repairs/${repairId}/confirm`)
+        .set(auth(mechanicToken))
+        .send({});
+    const upload = (stage: string, bytes: Buffer) =>
+      client(unavailable)
+        .post(session + `/media?stage=${stage}&repairId=${repairId}`)
+        .set(auth(mechanicToken))
+        .type("image/png")
+        .send(bytes);
+    const view = (id: string, token = ownerToken) =>
+      client(unavailable)
+        .get(env.API_PREFIX + `/garage/jobs/${jobId}/parts-change-photos/${id}`)
+        .set(auth(token));
+    const report = () =>
+      client(unavailable)
+        .get(env.API_PREFIX + "/garage/workspace")
+        .set(auth(ownerToken))
+        .expect(200);
+
+    await confirm().expect(409);
+    const original = await upload("BEFORE", photo).expect(201);
+    const replacement = await sharp({
+      create: { width: 10, height: 10, channels: 3, background: "#334455" },
+    })
+      .png()
+      .toBuffer();
+    const before = await upload("BEFORE", replacement).expect(201);
+    const after = await upload("AFTER", photo).expect(201);
+    await view(before.body.data.id).expect(404);
+    expect(
+      (await report()).body.data.jobs.find((row: { id: string }) => row.id === jobId)
+        .partsChanges,
+    ).toEqual([]);
+
+    await client()
+      .post(session + "/analyses")
+      .set(auth(mechanicToken))
+      .send({ kind: "REPAIR", repairId })
+      .expect(409)
+      .expect(({ body }) => expect(body.error.code).toBe("ASSISTANT_MANUAL_EVIDENCE"));
+    await confirm().expect(200);
+    await confirm().expect(200);
+    const shared = (await report()).body.data.jobs.find(
+      (row: { id: string }) => row.id === jobId,
+    );
+    expect(shared.partsChanges).toEqual([
+      expect.objectContaining({
+        part: "Engine air filter",
+        reason: "Replaced the clogged filter",
+        media: expect.arrayContaining([
+          expect.objectContaining({ id: before.body.data.id, stage: "BEFORE" }),
+          expect.objectContaining({ id: after.body.data.id, stage: "AFTER" }),
+        ]),
+      }),
+    ]);
+    await view(before.body.data.id)
+      .expect("Cache-Control", /private, no-store/)
+      .expect("Content-Type", /image\/png/)
+      .expect(200);
+    await view(after.body.data.id, mechanicToken).expect(200);
+    await view(after.body.data.id, anotherMechanicToken).expect(404);
+    await view(after.body.data.id, outsideToken).expect(404);
+    await view(original.body.data.id).expect(404);
+    await upload("AFTER", replacement).expect(409);
+  });
+
+  it("loads three labeled parts-change demos on a newly assigned job without Gemini", async () => {
+    const app = client(unavailable);
+    const membership = await prisma.garageMembership.findUniqueOrThrow({
+      where: { username: `mechanic-${suffix}` },
+    });
+    const {
+      body: { data: job },
+    } = await app
+      .post(env.API_PREFIX + "/garage/jobs")
+      .set(auth(ownerToken))
+      .send({
+        vehicle: "Toyota Corolla",
+        registration: "DEMO-PARTS-01",
+        service: "Routine service",
+        concern: "Parts-change presentation",
+        mechanicId: membership.id,
+      })
+      .expect(201);
+    const {
+      body: { data: overview },
+    } = await app.get(path("/overview")).set(auth(mechanicToken)).expect(200);
+    expect(overview.partsChangeDemos).toEqual([
+      { key: "AIR_FILTER", label: "Demo 1", part: "Engine air filter" },
+      { key: "WIPER_BLADE", label: "Demo 2", part: "Windshield wiper blade" },
+      { key: "BATTERY_CLAMP", label: "Demo 3", part: "Battery terminal clamp" },
+    ]);
+    const {
+      body: { data: started },
+    } = await app
+      .post(path("/sessions"))
+      .set(auth(mechanicToken))
+      .send({ mode: "job", jobId: job.id, details: {} })
+      .expect(201);
+    const session = path(`/sessions/${started.id}`);
+    const scenarioPath = (key: string) => session + "/parts-change-demos/" + key;
+    await app
+      .post(scenarioPath("AIR_FILTER"))
+      .set(auth(anotherMechanicToken))
+      .expect(404);
+
+    const repairIds: string[] = [];
+    for (const { key, part } of overview.partsChangeDemos) {
+      const {
+        body: { data: repair },
+      } = await app.post(scenarioPath(key)).set(auth(mechanicToken)).expect(201);
+      expect(repair).toMatchObject({ part, partsChangeDemo: key, confirmedAt: null });
+      await app
+        .post(scenarioPath(key))
+        .set(auth(mechanicToken))
+        .expect(200)
+        .expect(({ body }) => expect(body.data.id).toBe(repair.id));
+      repairIds.push(repair.id);
+    }
+
+    const {
+      body: { data: inspection },
+    } = await app.get(session).set(auth(mechanicToken)).expect(200);
+    expect(inspection.media).toHaveLength(6);
+    for (const id of repairIds) {
+      expect(
+        inspection.media.filter(({ repairId }: { repairId: string }) => repairId === id),
+      ).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ stage: "BEFORE", mimeType: "image/jpeg" }),
+          expect.objectContaining({ stage: "AFTER", mimeType: "image/jpeg" }),
+        ]),
+      );
+    }
+    const id = repairIds[0]!;
+    await app
+      .post(session + `/media?stage=BEFORE&repairId=${id}`)
+      .set(auth(mechanicToken))
+      .type("image/png")
+      .send(photo)
+      .expect(409);
+    await app
+      .post(session + `/repairs/${id}/confirm`)
+      .set(auth(mechanicToken))
+      .send({})
+      .expect(200);
+    const {
+      body: { data: workspace },
+    } = await app
+      .get(env.API_PREFIX + "/garage/workspace")
+      .set(auth(ownerToken))
+      .expect(200);
+    const ownerJob = workspace.jobs.find((row: { id: string }) => row.id === job.id);
+    expect(ownerJob.partsChanges).toEqual([
+      expect.objectContaining({ id, partsChangeDemo: "AIR_FILTER" }),
+    ]);
+    await app
+      .get(
+        env.API_PREFIX +
+          `/garage/jobs/${job.id}/parts-change-photos/${ownerJob.partsChanges[0].media[0].id}`,
+      )
+      .set(auth(ownerToken))
+      .expect("Content-Type", /image\/jpeg/)
+      .expect(200);
   });
 
   it("persists and reuses comparison results, keeps demo isolated, and audits mechanic confirmation", async () => {

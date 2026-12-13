@@ -89,6 +89,8 @@ export type Media = {
 };
 export type Repair = {
   id: string;
+  partsChange?: boolean;
+  partsChangeDemo?: string | null;
   part: string;
   reason: string;
   notes: string;
@@ -123,7 +125,14 @@ export type SessionRow = {
   demoKey: string | null;
   _count: { repairs: number; media: number };
 };
+export type IntakeDemo = {
+  key: string;
+  label: string;
+  title: string;
+  details: Details;
+};
 export type Inspection = Omit<SessionRow, "_count" | "job"> & {
+  intakeDemo: string | null;
   job: Job & { concern: string; status: string };
   version: number;
   details: Details;
@@ -133,11 +142,14 @@ export type Inspection = Omit<SessionRow, "_count" | "job"> & {
   checks: Check[];
   clips: { id: string; name: string; createdAt: string }[];
 };
+export type PartsChangeDemo = { key: string; label: string; part: string };
 export type Overview = {
   mode: Mode;
   model: string;
   sessions: SessionRow[];
   demos: { key: string; title: string }[];
+  intakeDemos: IntakeDemo[];
+  partsChangeDemos: PartsChangeDemo[];
   references: Reference[];
   totals: {
     active: number;

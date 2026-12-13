@@ -37,10 +37,12 @@ import {
   type Analysis,
   type AnalyzeRequest,
   type Inspection,
+  type IntakeDemo,
   type Operation,
   type Overview,
   type SessionRow,
 } from "./assistant-data";
+import { PartsChangePanel, PartsChangeReport } from "./parts-change";
 import {
   DiagnosticPanel,
   PartsPanel,
@@ -56,10 +58,12 @@ type Tab =
   | "Inspection history"
   | "Parts inspection"
   | "Repair evidence"
+  | "Parts change"
   | "Diagnostic copilot";
 const sessionTabs = [
   { label: "Parts inspection", icon: FiCamera },
   { label: "Repair evidence", icon: FiClipboard },
+  { label: "Parts change", icon: FiTool },
   { label: "Diagnostic copilot", icon: FiActivity },
 ] as const;
 const metricItems = [
@@ -146,13 +150,15 @@ function SessionList({
 
 function Intake({
   jobs,
+  demos,
   busy,
   create,
   cancel,
 }: {
   jobs: Job[];
+  demos: IntakeDemo[];
   busy: boolean;
-  create: (input: unknown) => void;
+  create: (input: unknown, startDiagnostic?: boolean) => void;
   cancel: () => void;
 }) {
   const [mode, setMode] = useState<"job" | "walk-in">(
@@ -160,8 +166,17 @@ function Intake({
   );
   const [jobId, setJobId] = useState(jobs[0]?.id ?? "");
   const job = jobs.find((item) => item.id === jobId);
+  const [demoKey, setDemoKey] = useState<string>();
+  const preset =
+    mode === "job" && job
+      ? demos.find(({ key }) => key === demoKey)
+      : undefined;
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (preset) {
+      create({ mode: "job", jobId, details: {}, demo: preset.key }, true);
+      return;
+    }
     const form = new FormData(event.currentTarget);
     const details = readDetails(form);
     create(
@@ -197,7 +212,10 @@ function Intake({
           className="button secondary"
           type="button"
           aria-pressed={mode === "walk-in"}
-          onClick={() => setMode("walk-in")}
+          onClick={() => {
+            setMode("walk-in");
+            setDemoKey(undefined);
+          }}
         >
           Register walk-in vehicle
         </button>
@@ -208,7 +226,10 @@ function Intake({
             Assigned vehicle
             <select
               value={jobId}
-              onChange={(event) => setJobId(event.target.value)}
+              onChange={(event) => {
+                setJobId(event.target.value);
+                setDemoKey(undefined);
+              }}
               required
             >
               {jobs.map((item) => (
@@ -237,23 +258,78 @@ function Intake({
         {mode === "walk-in" ? (
           <VehicleFields required />
         ) : (
-          <details className="assistant-finding">
+          <details
+            className="assistant-finding"
+            open={preset ? true : undefined}
+          >
             <summary>Vehicle details</summary>
-            <VehicleFields />
+            <fieldset className="assistant-intake-fields" disabled={!!preset}>
+              <VehicleFields
+                key={preset?.key ?? jobId}
+                value={preset?.details}
+              />
+            </fieldset>
           </details>
         )}
         <label className="assistant-label">
-          Customer complaint
+          {preset ? "Sample complaint" : "Customer complaint"}
           <textarea
-            key={job?.id ?? "walk-in"}
+            key={preset?.key ?? job?.id ?? "walk-in"}
             name="complaint"
-            defaultValue={mode === "job" ? job?.concern : ""}
+            defaultValue={
+              preset?.details.complaint ?? (mode === "job" ? job?.concern : "")
+            }
+            readOnly={!!preset}
             required={mode === "walk-in"}
             rows={3}
             maxLength={1500}
           />
         </label>
-        <button type="submit" className="button primary" disabled={busy}>
+        {mode === "job" && job && demos.length > 0 && (
+          <section
+            className="assistant-intake-demos"
+            aria-label="Demo inspection data"
+          >
+            <div className="assistant-section-title">
+              <h3>Demo data</h3>
+              {preset && (
+                <button
+                  type="button"
+                  className="text-button"
+                  disabled={busy}
+                  onClick={() => setDemoKey(undefined)}
+                >
+                  Clear demo
+                </button>
+              )}
+            </div>
+            <div className="assistant-choice assistant-demo-choices">
+              {demos.map(({ key, label, title }) => (
+                <button
+                  key={key}
+                  type="button"
+                  className="button secondary"
+                  aria-pressed={preset?.key === key}
+                  disabled={busy}
+                  onClick={() => setDemoKey(key)}
+                >
+                  <strong>{label}</strong>
+                  <span>{title}</span>
+                </button>
+              ))}
+            </div>
+            <p className="muted">
+              {preset
+                ? "Start inspection to review this sample with AI."
+                : "Choose a sample to start without typing vehicle details."}
+            </p>
+          </section>
+        )}
+        <button
+          type="submit"
+          className="button primary"
+          disabled={busy || (mode === "job" && !job)}
+        >
           Start inspection <FiArrowRight />
         </button>
       </form>
@@ -271,7 +347,7 @@ function PrintReport({ session }: { session: Inspection }) {
       <h1>PartsArc inspection and repair summary</h1>
       <h2>
         {session.job.vehicle}
-        {session.demoKey && " · Demo fixture"}
+        {(session.demoKey || session.intakeDemo) && " · Demo inspection"}
       </h2>
       <p>
         {session.job.registration} · {session.job.service} ·{" "}
@@ -326,40 +402,53 @@ function PrintReport({ session }: { session: Inspection }) {
             </section>
           );
         })}
+      <PartsChangeReport
+        sessionId={session.id}
+        changes={session.repairs
+          .filter(({ partsChange, confirmedAt }) => partsChange && confirmedAt)
+          .map((repair) => ({
+            ...repair,
+            media: session.media.filter(
+              ({ repairId }) => repairId === repair.id,
+            ),
+          }))}
+      />
       <h2>Repair evidence</h2>
-      {session.repairs.map((repair) => {
-        const comparison = reports.find(
-          (item) => item.kind === "REPAIR" && item.repairId === repair.id,
-        );
-        return (
-          <section key={repair.id}>
-            <h3>{repair.part}</h3>
-            <p>{repair.reason}</p>
-            <p>{repair.notes}</p>
-            <p>
-              {repair.confirmedAt
-                ? `Mechanic confirmed · ${dateLabel(repair.confirmedAt)}`
-                : "Mechanic confirmation pending"}
-            </p>
-            {comparison?.kind === "REPAIR" && comparison.result && (
+      {session.repairs
+        .filter(({ partsChange }) => !partsChange)
+        .map((repair) => {
+          const comparison = reports.find(
+            (item) => item.kind === "REPAIR" && item.repairId === repair.id,
+          );
+          return (
+            <section key={repair.id}>
+              <h3>{repair.part}</h3>
+              <p>{repair.reason}</p>
+              <p>{repair.notes}</p>
               <p>
-                {comparison.mock ? "Demo fixture · " : ""}
-                {comparison.result.summary}
+                {repair.confirmedAt
+                  ? `Mechanic confirmed · ${dateLabel(repair.confirmedAt)}`
+                  : "Mechanic confirmation pending"}
               </p>
-            )}
-            <ul>
-              {session.media
-                .filter(({ repairId }) => repairId === repair.id)
-                .map((photo) => (
-                  <li key={photo.id}>
-                    {stageLabels[photo.stage]} · {photo.name} ·{" "}
-                    {dateLabel(photo.createdAt)}
-                  </li>
-                ))}
-            </ul>
-          </section>
-        );
-      })}
+              {comparison?.kind === "REPAIR" && comparison.result && (
+                <p>
+                  {comparison.mock ? "Demo fixture · " : ""}
+                  {comparison.result.summary}
+                </p>
+              )}
+              <ul>
+                {session.media
+                  .filter(({ repairId }) => repairId === repair.id)
+                  .map((photo) => (
+                    <li key={photo.id}>
+                      {stageLabels[photo.stage]} · {photo.name} ·{" "}
+                      {dateLabel(photo.createdAt)}
+                    </li>
+                  ))}
+              </ul>
+            </section>
+          );
+        })}
       <h2>Diagnostic checks</h2>
       {diagnostic?.kind === "DIAGNOSTIC" && diagnostic.result && (
         <p>
@@ -383,8 +472,16 @@ function PrintReport({ session }: { session: Inspection }) {
   );
 }
 
-export function MechanicAssistant({ jobs }: { jobs: Job[] }) {
-  const [tab, setTab] = useState<Tab>("Overview");
+export function MechanicAssistant({
+  jobs,
+  partsChangeJobId,
+}: {
+  jobs: Job[];
+  partsChangeJobId?: string;
+}) {
+  const [tab, setTab] = useState<Tab>(
+    partsChangeJobId ? "Parts change" : "Overview",
+  );
   const [overview, setOverview] = useState<Overview>();
   const [session, setSession] = useState<Inspection>();
   const [busy, setBusy] = useState("");
@@ -402,17 +499,49 @@ export function MechanicAssistant({ jobs }: { jobs: Job[] }) {
     if (!mounted.current) return;
     setOverview(overview);
     if (sessionRef.current === id) setSession(inspection);
+    return inspection;
   }, []);
 
   useEffect(() => {
     mounted.current = true;
-    void refresh().catch((error) => {
-      if (mounted.current) setError(errorText(error));
+    let disposed = false;
+    async function load() {
+      if (!partsChangeJobId) {
+        await refresh();
+        return;
+      }
+      try {
+        setBusy("Opening parts change");
+        const { id } = await assistantRequest<{ id: string }>(
+          "/sessions",
+          "POST",
+          {
+            mode: "job",
+            jobId: partsChangeJobId,
+            details: {},
+          },
+        );
+        if (disposed) return;
+        sessionRef.current = id;
+        await refresh(id);
+      } finally {
+        if (!disposed) setBusy("");
+      }
+    }
+    void load().catch(async (error) => {
+      if (disposed) return;
+      setError(errorText(error));
+      if (partsChangeJobId) {
+        sessionRef.current = undefined;
+        setTab("Overview");
+        await refresh().catch(() => undefined);
+      }
     });
     return () => {
+      disposed = true;
       mounted.current = false;
     };
-  }, [refresh]);
+  }, [partsChangeJobId, refresh]);
 
   const processing = session?.analyses.some(
     ({ status }) => status === "PROCESSING",
@@ -451,8 +580,10 @@ export function MechanicAssistant({ jobs }: { jobs: Job[] }) {
       "Opening inspection",
       async () => {
         sessionRef.current = id;
-        await refresh(id);
-        setTab("Parts inspection");
+        const inspection = await refresh(id);
+        setTab(
+          inspection?.intakeDemo ? "Diagnostic copilot" : "Parts inspection",
+        );
       },
       false,
     );
@@ -467,7 +598,22 @@ export function MechanicAssistant({ jobs }: { jobs: Job[] }) {
     setNotice("");
   }
 
-  function create(path: string, input?: unknown) {
+  async function requestAnalysis(id: string, input: AnalyzeRequest) {
+    const result = await assistantRequest<Analysis>(
+      sessionPath(id) + "/analyses",
+      "POST",
+      input,
+    );
+    setNotice(
+      result.status === "PROCESSING"
+        ? "This analysis is already in progress."
+        : result.mock
+          ? "Demo result available."
+          : "Analysis saved.",
+    );
+  }
+
+  function create(path: string, input?: unknown, startDiagnostic = false) {
     void run(
       "Opening inspection",
       async () => {
@@ -478,10 +624,14 @@ export function MechanicAssistant({ jobs }: { jobs: Job[] }) {
         );
         sessionRef.current = id;
         await refresh(id);
-        setTab("Parts inspection");
+        setTab(startDiagnostic ? "Diagnostic copilot" : "Parts inspection");
         void loadWorkspace().catch(() => undefined);
+        if (startDiagnostic) {
+          setBusy("Analyzing demo data");
+          await requestAnalysis(id, { kind: "DIAGNOSTIC" });
+        }
       },
-      false,
+      startDiagnostic,
     );
   }
 
@@ -492,24 +642,10 @@ export function MechanicAssistant({ jobs }: { jobs: Job[] }) {
       REPAIR: "Comparing repair photos",
       DIAGNOSTIC: "Reviewing saved diagnostic context",
     };
-    void run(progress[input.kind], async () => {
-      const result = await assistantRequest<Analysis>(
-        sessionPath(session.id) + "/analyses",
-        "POST",
-        input,
-      );
-      setNotice(
-        result.status === "PROCESSING"
-          ? "This analysis is already in progress."
-          : result.mock
-            ? "Demo result available."
-            : "Analysis saved.",
-      );
-    });
+    void run(progress[input.kind], () => requestAnalysis(session.id, input));
   }
 
   const aiAvailable = overview?.mode === "LIVE" || overview?.mode === "MOCK";
-  const ready = overview?.mode;
   const openJobs = jobs.filter(
     (job) =>
       (job.status === "Assigned" || job.status === "In progress") &&
@@ -523,7 +659,7 @@ export function MechanicAssistant({ jobs }: { jobs: Job[] }) {
           <h1>AI Mechanic Assistant</h1>
           <p>
             {session
-              ? `${session.job.vehicle} · ${session.demoKey ? "Demo fixture" : session.job.registration || session.job.service}`
+              ? `${session.job.vehicle} · ${session.intakeDemo || session.demoKey ? "Demo inspection" : session.job.registration || session.job.service}`
               : "Inspect parts, document repairs and review the next diagnostic checks."}
           </p>
         </div>
@@ -559,26 +695,10 @@ export function MechanicAssistant({ jobs }: { jobs: Job[] }) {
         )}
       </header>
 
-      {ready && (
-        <div
-          className={`assistant-notice ${ready === "LIVE" ? "" : "warning"}`}
-        >
-          <strong>
-            {ready === "LIVE"
-              ? "Gemini ready"
-              : ready === "MOCK"
-                ? "Demo mode"
-                : "Gemini unconfigured"}
-          </strong>
-          <span>
-            {ready === "LIVE"
-              ? "Only submit relevant workshop photos and notes. Keep faces, plates and contact details out of Gemini inputs."
-              : ready === "MOCK"
-                ? "Example results are prerecorded. Uploaded photos are stored as evidence."
-                : "Photos, repair evidence and manual checks can still be saved."}
-          </span>
-        </div>
-      )}
+      <p className="assistant-notice">
+        Only submit relevant workshop photos and notes. Keep faces, plates and
+        contact details out.
+      </p>
       {busy && (
         <p className="assistant-progress" role="status">
           <FiRefreshCw /> {busy}…
@@ -668,8 +788,11 @@ export function MechanicAssistant({ jobs }: { jobs: Job[] }) {
       {overview && tab === "New inspection" && (
         <Intake
           jobs={openJobs}
+          demos={overview.intakeDemos ?? []}
           busy={!!busy}
-          create={(input) => create("/sessions", input)}
+          create={(input, startDiagnostic) =>
+            create("/sessions", input, startDiagnostic)
+          }
           cancel={() => leave("Overview")}
         />
       )}
@@ -731,6 +854,15 @@ export function MechanicAssistant({ jobs }: { jobs: Job[] }) {
               run={run}
               analyze={analyze}
               aiAvailable={aiAvailable}
+            />
+          )}
+          {tab === "Parts change" && (
+            <PartsChangePanel
+              key={session.id}
+              session={session}
+              demos={overview?.partsChangeDemos ?? []}
+              busy={busy}
+              run={run}
             />
           )}
           {tab === "Diagnostic copilot" && (

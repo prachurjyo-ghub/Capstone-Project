@@ -18,8 +18,19 @@ export const detailsSchema = z
     history: text(2000).optional(),
   })
   .strict();
+export const intakeDemoSchema = z.enum(["FUEL_ECONOMY", "BRAKE_PAD", "BATTERY"]);
+export const storedDetailsSchema = detailsSchema.extend({
+  intakeDemo: intakeDemoSchema.optional(),
+});
 export const intakeSchema = z.discriminatedUnion("mode", [
-  z.object({ mode: z.literal("job"), jobId: id, details: detailsSchema }).strict(),
+  z
+    .object({
+      mode: z.literal("job"),
+      jobId: id,
+      details: detailsSchema,
+      demo: intakeDemoSchema.optional(),
+    })
+    .strict(),
   z
     .object({
       mode: z.literal("walk-in"),
@@ -44,10 +55,15 @@ export const sessionUpdateSchema = z
 export const repairSchema = z
   .object({
     part: text(100).min(1),
-    reason: text(1200).min(1),
+    reason: text(1200).default(""),
     notes: text(2000).default(""),
+    partsChange: z.boolean().default(false),
   })
-  .strict();
+  .strict()
+  .refine(({ partsChange, reason }) => partsChange || reason.length > 0, {
+    path: ["reason"],
+    message: "Add a reason for the repair",
+  });
 export const checkSchema = z
   .object({
     id: id,

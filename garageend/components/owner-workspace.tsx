@@ -1,10 +1,11 @@
 "use client";
 
-import { useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { FiArrowRight, FiCheck, FiClipboard, FiClock, FiEdit2, FiPlus, FiTool, FiUser, FiX } from "react-icons/fi";
-import { createMechanic, garageServices, jobAction, saveJob, saveMechanic, saveProfile, useGarageWorkspace, type Job, type Mechanic } from "./workspace-state";
+import { createMechanic, garageServices, jobAction, loadWorkspace, saveJob, saveMechanic, saveProfile, useGarageWorkspace, type Job, type Mechanic } from "./workspace-state";
 import { FinanceTotals, FinanceView } from "./finance";
 import { JobHandover } from "./job-handover";
+import { PartsChangeReport } from "./assistant/parts-change";
 import { GarageSelect } from "./ui/select";
 import { ownerTabs, Status, Workspace, type OwnerTab } from "./workspace";
 
@@ -29,6 +30,7 @@ function JobDetail({ job, mechanics }: { job: Job; mechanics: Mechanic[] }) {
     if (mechanicId) void jobAction(job.id, { action: "assign", mechanicId });
   }
 
+  const hasHandover = job.report && ["Ready for review", "Shared", "Closed"].includes(job.status);
   const canAssign = !job.report && ["Unassigned", "Assigned"].includes(job.status);
   return (
     <aside className="panel job-detail" id="job-detail" aria-label="Job details">
@@ -53,7 +55,7 @@ function JobDetail({ job, mechanics }: { job: Job; mechanics: Mechanic[] }) {
         </form>
       )}
 
-      {job.report && ["Ready for review", "Shared", "Closed"].includes(job.status) && <JobHandover job={job} />}
+      {hasHandover ? <JobHandover job={job} /> : <PartsChangeReport jobId={job.id} changes={job.partsChanges} />}
     </aside>
   );
 }
@@ -105,6 +107,13 @@ function ProfileForm() {
 export function OwnerWorkspace() {
   const { jobs, mechanics, profile, finance, identity } = useGarageWorkspace("OWNER");
   const [tab, setTab] = useState<OwnerTab>("Dashboard");
+  useEffect(() => {
+    if (tab !== "Jobs") return;
+    const update = () => void loadWorkspace("OWNER").catch(() => undefined);
+    update();
+    window.addEventListener("focus", update);
+    return () => window.removeEventListener("focus", update);
+  }, [tab]);
   const [filter, setFilter] = useState<Filter>("All jobs");
   const [selectedId, setSelectedId] = useState("");
   const [modal, setModal] = useState<Modal>("job");

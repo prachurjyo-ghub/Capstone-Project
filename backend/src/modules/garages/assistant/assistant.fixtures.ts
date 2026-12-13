@@ -69,6 +69,27 @@ export const scenarios = {
 } as const;
 export type Scenario = keyof typeof scenarios;
 
+export const intakeDemos = (["FUEL_ECONOMY", "BRAKE_PAD", "BATTERY"] as const).map(
+  (key, index) => {
+    const { title, make, model, year, engine, mileage, complaint, observation } =
+      scenarios[key];
+    return {
+      key,
+      label: `Demo ${index + 1}`,
+      title,
+      details: {
+        make,
+        model,
+        year,
+        engine,
+        mileage,
+        complaint,
+        observations: observation,
+      },
+    };
+  },
+);
+
 export function demoAnalysis(kind: Kind, details: Details, mediaCount: number): Analysis {
   const fixture = Object.values(scenarios).find(
     ({ complaint }) => complaint === details.complaint,
@@ -171,3 +192,24 @@ export const demoPhotoFixtures: Record<Scenario, DemoPhoto[]> = {
   FUEL_ECONOMY: [],
   INCOMPLETE_REPAIR: [{ ...airFilter, stage: "BEFORE" }],
 };
+
+export const partsChangeDemos = {
+  AIR_FILTER: {
+    label: "Demo 1",
+    part: "Engine air filter",
+    reason: "Sample replacement of a dirty engine air filter.",
+    file: "air-filter",
+  },
+  WIPER_BLADE: {
+    label: "Demo 2",
+    part: "Windshield wiper blade",
+    reason: "Sample replacement of a worn wiper blade.",
+    file: "wiper-blade",
+  },
+  BATTERY_CLAMP: {
+    label: "Demo 3",
+    part: "Battery terminal clamp",
+    reason: "Sample replacement of a corroded battery terminal clamp.",
+    file: "battery-clamp",
+  },
+} as const;

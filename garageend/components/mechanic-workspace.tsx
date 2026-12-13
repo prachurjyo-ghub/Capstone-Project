@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "r
 import { FiArrowRight, FiCamera, FiCheck, FiClipboard, FiClock, FiImage, FiPlus, FiTool, FiVideo, FiX } from "react-icons/fi";
 import { deleteEvidence, downloadEvidence, jobAction, uploadEvidence, useGarageWorkspace, type Evidence, type Finding, type Job, type Report } from "./workspace-state";
 import { MechanicAssistant } from "./assistant/mechanic-assistant";
+import { PartsChangeReport } from "./assistant/parts-change";
 import { MechanicProfile } from "./mechanic-profile";
 import { AiInspectionPanel } from "./inspection/ai-inspection-panel";
 import { mechanicTabs, Status, Workspace, type MechanicTab } from "./workspace";
@@ -14,7 +15,12 @@ function isOpen(job: Job) {
   return job.status === "Assigned" || job.status === "In progress";
 }
 
-function ReportEditor({ job, garageName, onSubmitted }: { job: Job; garageName: string; onSubmitted: () => void }) {
+function ReportEditor({ job, garageName, onSubmitted, openPartsChange }: {
+  job: Job;
+  garageName: string;
+  onSubmitted: () => void;
+  openPartsChange: () => void;
+}) {
   const [draft, setDraft] = useState<Report | null>(null);
   const report = { ...(draft ?? job.report ?? emptyReport), evidence: job.report?.evidence ?? [] };
   const [message, setMessage] = useState("");
@@ -124,7 +130,14 @@ function ReportEditor({ job, garageName, onSubmitted }: { job: Job; garageName: 
       <p className="print-report-title">PartsArc — Pre-Service Vehicle Inspection Report</p>
       <div className="inspection-top">
         <div><p className="job-ref">{job.id} · {job.service}</p><h2 id="inspection-title">{job.vehicle}</h2><p className="muted">{job.registration}</p><p className="muted">{garageName}{job.aiInspection?.updatedAt ? ` · Inspection ${new Date(job.aiInspection.updatedAt).toLocaleString()}` : ""}</p></div>
-        <Status status={job.status} />
+        <div className="assistant-actions">
+          <Status status={job.status} />
+          {(isOpen(job) || job.assistantSessionId) && (
+            <button type="button" className="button secondary parts-change-action" onClick={openPartsChange}>
+              <FiTool aria-hidden="true" /> Parts change
+            </button>
+          )}
+        </div>
       </div>
       <div className="concern"><span>Customer concern</span><p>{job.concern || "No concern added."}</p></div>
 
@@ -202,6 +215,7 @@ function ReportEditor({ job, garageName, onSubmitted }: { job: Job; garageName: 
           </div>}
         </div>
       </form>
+      <PartsChangeReport jobId={job.id} changes={job.partsChanges} />
     </article>
   );
 }
@@ -211,6 +225,7 @@ export function MechanicWorkspace() {
   const [tab, setTab] = useState<MechanicTab>("Dashboard");
   const [showClosed, setShowClosed] = useState(false);
   const [selectedId, setSelectedId] = useState("");
+  const [partsChangeJobId, setPartsChangeJobId] = useState<string>();
   const myJobs = jobs.filter((job) => mechanic?.active && job.mechanicId === mechanic.id);
   const openJobs = myJobs.filter(isOpen);
   const visibleJobs = showClosed ? myJobs.filter((job) => !isOpen(job)) : openJobs;
@@ -230,7 +245,10 @@ export function MechanicWorkspace() {
   ];
 
   return (
-    <Workspace role="mechanic" name={mechanic?.name ?? "Mechanic"} photo={mechanic?.photo} garage={profile.name} tab={tab} tabs={mechanicTabs} onTab={setTab}>
+    <Workspace role="mechanic" name={mechanic?.name ?? "Mechanic"} photo={mechanic?.photo} garage={profile.name} tab={tab} tabs={mechanicTabs} onTab={(next) => {
+      setPartsChangeJobId(undefined);
+      setTab(next);
+    }}>
       {tab === "Dashboard" && (
         <>
           <div className="dashboard-banner mechanic-banner"><div><p className="banner-label">Mechanic dashboard</p><h1>Hi, {mechanic?.name.split(" ")[0] ?? "mechanic"}</h1><p>{profile.name}</p></div><button className="button banner-button" type="button" onClick={() => setTab("My Jobs")}>My jobs <FiArrowRight aria-hidden="true" /></button></div>
@@ -245,7 +263,7 @@ export function MechanicWorkspace() {
         </>
       )}
 
-      {tab === "AI Mechanic Assistant" && <MechanicAssistant jobs={myJobs} />}
+      {tab === "AI Mechanic Assistant" && <MechanicAssistant key={partsChangeJobId ?? "assistant"} jobs={myJobs} partsChangeJobId={partsChangeJobId} />}
 
       {tab === "Profile" && (
         <>
@@ -278,7 +296,10 @@ export function MechanicWorkspace() {
               </ul>
               {!visibleJobs.length && <p className="empty-state">No jobs in this view.</p>}
             </section>
-            {selectedJob && <ReportEditor key={selectedJob.id} job={selectedJob} garageName={profile.name} onSubmitted={() => setShowClosed(true)} />}
+            {selectedJob && <ReportEditor key={selectedJob.id} job={selectedJob} garageName={profile.name} onSubmitted={() => setShowClosed(true)} openPartsChange={() => {
+              setPartsChangeJobId(selectedJob.id);
+              setTab("AI Mechanic Assistant");
+            }} />}
           </div>
         </>
       )}

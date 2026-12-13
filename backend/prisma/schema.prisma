@@ -2758,12 +2758,15 @@ model GarageAssistantRepair {
   part        String
   reason      String
   notes       String
+  partsChange Boolean                @default(false)
+  partsChangeDemo String?
   confirmedAt DateTime?
   confirmedBy String?                @db.Uuid
   createdAt   DateTime               @default(now())
   session     GarageAssistantSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
   media       GarageAssistantMedia[]
 
+  @@unique([sessionId, partsChangeDemo])
   @@index([sessionId])
   @@map("garage_assistant_repairs")
 }

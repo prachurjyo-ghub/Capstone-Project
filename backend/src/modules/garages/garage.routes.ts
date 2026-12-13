@@ -35,6 +35,16 @@ const jobRelations = {
   evidence: { select: evidenceFields, orderBy: { createdAt: "asc" } },
   customer: { select: { user: { select: { email: true } } } },
   share: { select: { evidenceIds: true, revokedAt: true } },
+  assistant: { select: {
+    id: true, demoKey: true,
+    repairs: {
+      where: { partsChange: true, confirmedAt: { not: null } },
+      orderBy: { confirmedAt: "desc" },
+      select: { id: true, part: true, reason: true, notes: true, confirmedAt: true, partsChangeDemo: true,
+        media: { select: { ...evidenceFields, stage: true }, where: { stage: { in: ["BEFORE", "AFTER"] } } },
+      },
+    },
+  } },
 } satisfies Prisma.GarageJobInclude;
 const identityFields = { user: { select: { email: true, fullName: true } } } as const;
 
@@ -74,6 +84,8 @@ function jobView(job: ScopedJob, owner: boolean) {
   return {
     id: job.id, version: job.version, vehicle: job.vehicle, registration: job.registration,
     service: job.service, concern: job.concern, mechanicId: job.mechanicId ?? "",
+    assistantSessionId: job.assistant?.demoKey ? null : job.assistant?.id ?? null,
+    partsChanges: job.assistant?.demoKey ? [] : job.assistant?.repairs ?? [],
     status: status[job.status], aiInspection: job.aiInspection ?? null, report: job.report || job.evidence.length
       ? { summary: "", findings: [], ...jsonObject(job.report), evidence: job.evidence.map(evidenceView) }
       : undefined,
@@ -157,11 +169,11 @@ export function createGarageRoutes(database: PrismaClient, env: Env, auth: AuthS
       data: { ...changes, version: { increment: 1 } } })).count !== 1) stale();
   }
 
-  function fileResponse(res: Response, next: NextFunction, file: { id: string; mimeType: string; name: string }) {
+  function fileResponse(res: Response, next: NextFunction, file: { id: string; mimeType: string; name: string }, root = files) {
     res.setHeader("Cache-Control", "private, no-store");
     res.setHeader("X-Content-Type-Options", "nosniff");
     res.contentType(file.mimeType);
-    res.download(file.id, file.name, { root: files, dotfiles: "allow" }, (error) => {
+    res.download(file.id, file.name, { root, dotfiles: "allow" }, (error) => {
       if (!error) return;
       if (!res.headersSent) {
         res.removeHeader("Content-Type");
@@ -497,6 +509,16 @@ export function createGarageRoutes(database: PrismaClient, env: Env, auth: AuthS
     const member = await access(req);
     const job = await findJob(req, member);
     fileResponse(res, next, job.evidence.find((item) => item.id === schema.id.parse(req.params.fileId)) ?? missing());
+  });
+
+  router.get("/garage/jobs/:jobId/parts-change-photos/:fileId", authenticate, garageOnly, async (req, res, next) => {
+    const member = await access(req);
+    const job = await findJob(req, member);
+    const fileId = schema.id.parse(req.params.fileId);
+    const file = !job.assistant?.demoKey && job.assistant?.repairs.flatMap(({ media }) => media)
+      .find(({ id }) => id === fileId);
+    if (!file) return missing();
+    fileResponse(res, next, file, resolve(files, "assistant"));
   });
 
   router.post("/garage/jobs/:jobId/ai-inspections/:fileId", authenticate, garageOnly, async (req, res) => {

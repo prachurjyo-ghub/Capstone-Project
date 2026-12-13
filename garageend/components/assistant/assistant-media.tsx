@@ -15,7 +15,12 @@ import {
 import { boxGeometry } from "./assistant-geometry";
 import { AnnotationOverlay } from "./assistant-overlay";
 
-export function useMediaUrl(sessionId: string, id?: string, jobId?: string) {
+export function useMediaUrl(
+  sessionId: string,
+  id?: string,
+  jobId?: string,
+  jobScope?: "parts-change-photos",
+) {
   const [view, setView] = useState<{
     id: string;
     url?: string;
@@ -27,7 +32,7 @@ export function useMediaUrl(sessionId: string, id?: string, jobId?: string) {
     let current = true;
     let url: string | undefined;
     (jobId
-      ? evidenceObjectUrl(jobId, mediaId)
+      ? evidenceObjectUrl(jobId, mediaId, jobScope)
       : assistantMediaUrl(sessionId, mediaId)
     )
       .then((value) => {
@@ -44,7 +49,7 @@ export function useMediaUrl(sessionId: string, id?: string, jobId?: string) {
       current = false;
       if (url) URL.revokeObjectURL(url);
     };
-  }, [sessionId, id, jobId]);
+  }, [sessionId, id, jobId, jobScope]);
   return view?.id === id ? view : undefined;
 }
 
@@ -178,11 +183,13 @@ export function PhotoPreview({
 export function UploadControls({
   label,
   video = false,
+  multiple = !video,
   disabled,
   onFiles,
 }: {
   label: string;
   video?: boolean;
+  multiple?: boolean;
   disabled: boolean;
   onFiles: (files: File[], capturedAt?: string) => void;
 }) {
@@ -226,7 +233,7 @@ export function UploadControls({
         ref={library}
         type="file"
         accept={accept}
-        multiple={!video}
+        multiple={multiple}
         hidden
         onChange={(event) => receive(event)}
       />

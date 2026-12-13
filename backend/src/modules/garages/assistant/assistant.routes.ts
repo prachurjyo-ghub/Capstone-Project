@@ -20,7 +20,13 @@ import { recordAudit } from "../../auth/audit.service.js";
 import { validateRequestImage } from "../../requests/image-validation.js";
 import { id } from "../garage.schemas.js";
 import { parseAiInspection } from "../ai-inspection.js";
-import { demoPhotoFixtures, scenarios, type Scenario } from "./assistant.fixtures.js";
+import {
+  demoPhotoFixtures,
+  intakeDemos,
+  partsChangeDemos,
+  scenarios,
+  type Scenario,
+} from "./assistant.fixtures.js";
 import { diagnosticReferences, relevantReferences } from "./assistant.knowledge.js";
 import * as schema from "./assistant.schemas.js";
 import { GeminiAssistant, type AnalysisImage } from "./gemini.service.js";
@@ -214,6 +220,14 @@ export function createGarageAssistantRouter(database: PrismaClient, env: Env) {
         pendingChecks: pendingChecks[0]?.count ?? 0,
         saved,
       },
+      intakeDemos,
+      partsChangeDemos: Object.entries(partsChangeDemos).map(
+        ([key, { label, part }]) => ({
+          key,
+          label,
+          part,
+        }),
+      ),
       demos: demosEnabled
         ? Object.entries(scenarios).map(([key, { title }]) => ({ key, title }))
         : [],
@@ -323,21 +337,39 @@ export function createGarageAssistantRouter(database: PrismaClient, env: Env) {
           select: {
             id: true,
             concern: true,
-            assistant: { select: { id: true, jobId: true, demoKey: true } },
+            assistant: {
+              select: { id: true, jobId: true, demoKey: true, details: true },
+            },
             status: true,
           },
         })) ?? notFound();
       if (job.assistant?.demoKey) return notFound();
-      if (job.assistant) return { id: job.assistant.id, jobId: job.assistant.jobId };
+      if (job.assistant) {
+        const existing = schema.storedDetailsSchema.parse(job.assistant.details);
+        if (input.demo && existing.intakeDemo !== input.demo)
+          failure("This job already has an inspection", "ASSISTANT_EXISTS", 409);
+        return { id: job.assistant.id, jobId: job.assistant.jobId };
+      }
       if (!activeJob.includes(job.status))
         failure("This job is no longer open for inspection", "ASSISTANT_JOB_CLOSED", 409);
+      const preset = intakeDemos.find(({ key }) => key === input.demo);
+      const details = preset
+        ? { ...preset.details, intakeDemo: preset.key }
+        : { complaint: job.concern, ...input.details };
       const session = await tx.garageAssistantSession.upsert({
         where: { jobId: job.id },
         update: {},
-        create: { jobId: job.id, details: { complaint: job.concern, ...input.details } },
+        create: { jobId: job.id, details },
         select: { id: true, jobId: true },
       });
-      await audit(tx, req, res, session.id, "ASSISTANT_OPENED");
+      await audit(
+        tx,
+        req,
+        res,
+        session.id,
+        "ASSISTANT_OPENED",
+        preset && { intakeDemo: preset.key },
+      );
       return session;
     });
     send(req, res, result, 201);
@@ -410,6 +442,7 @@ export function createGarageAssistantRouter(database: PrismaClient, env: Env) {
         select: { id: true, name: true, createdAt: true },
       }),
     ]);
+    const { intakeDemo, ...vehicleDetails } = schema.storedDetailsSchema.parse(details);
     send(req, res, {
       id: sessionId,
       job: {
@@ -420,7 +453,8 @@ export function createGarageAssistantRouter(database: PrismaClient, env: Env) {
         service: job.service,
         status: job.status,
       },
-      details,
+      details: vehicleDetails,
+      intakeDemo: intakeDemo ?? null,
       checks,
       version,
       completedAt,
@@ -437,13 +471,16 @@ export function createGarageAssistantRouter(database: PrismaClient, env: Env) {
   router.patch("/sessions/:sessionId", async (req, res) => {
     const session = await findSession(req, res);
     const input = schema.sessionUpdateSchema.parse(req.body);
+    const { intakeDemo } = schema.storedDetailsSchema.parse(session.details);
     if (input.details && session.completedAt && input.completed !== false)
       return completed();
     await database.$transaction(async (tx) => {
       const updated = await tx.garageAssistantSession.updateMany({
         where: { id: session.id, version: input.version, ...sessionScope(res) },
         data: {
-          ...(input.details && { details: input.details }),
+          ...(input.details && {
+            details: { ...input.details, ...(intakeDemo && { intakeDemo }) },
+          }),
           ...(input.completed !== undefined && {
             completedAt: input.completed ? (session.completedAt ?? new Date()) : null,
           }),
@@ -524,11 +561,89 @@ export function createGarageAssistantRouter(database: PrismaClient, env: Env) {
     send(req, res, item, 201);
   });
 
+  router.post("/sessions/:sessionId/parts-change-demos/:scenario", async (req, res) => {
+    const sessionId = id.parse(req.params.sessionId);
+    const key = z
+      .enum(["AIR_FILTER", "WIPER_BLADE", "BATTERY_CLAMP"])
+      .parse(req.params.scenario);
+    const preset = partsChangeDemos[key];
+    const writtenFiles: string[] = [];
+    try {
+      const result = await database.$transaction(async (tx) => {
+        if ((await lockSession(tx, sessionId, res)).completedAt) return completed();
+        const existing = await tx.garageAssistantRepair.findUnique({
+          where: { sessionId_partsChangeDemo: { sessionId, partsChangeDemo: key } },
+        });
+        if (existing) return { repair: existing, created: false };
+        const [repairCount, mediaCount] = await Promise.all([
+          tx.garageAssistantRepair.count({ where: { sessionId } }),
+          tx.garageAssistantMedia.count({ where: { sessionId } }),
+        ]);
+        if (repairCount >= maxRepairs || mediaCount + 2 > maxMedia)
+          failure(
+            "This inspection has reached its evidence limit",
+            "ASSISTANT_LIMIT",
+            409,
+          );
+
+        const photos = [
+          { stage: "BEFORE", filename: `${preset.file}-comparison.jpg` },
+          { stage: "AFTER", filename: `${preset.file}-installed.jpg` },
+        ] as const;
+        await mkdir(files, { recursive: true, mode: 0o700 });
+        const media = [];
+        for (const { stage, filename } of photos) {
+          const photo = validateRequestImage(
+            await readFile(resolve(demoFiles, "parts-change", filename)),
+            `demo-${filename}`,
+          );
+          const id = randomUUID();
+          const target = resolve(files, id);
+          await writeFile(target, photo.data, { flag: "wx", mode: 0o600 });
+          writtenFiles.push(target);
+          media.push({
+            id,
+            sessionId,
+            stage,
+            name: photo.fileName,
+            mimeType: photo.mimeType,
+            size: photo.byteSize,
+            digest: photo.contentSha256,
+          });
+        }
+        const repair = await tx.garageAssistantRepair.create({
+          data: {
+            sessionId,
+            part: preset.part,
+            reason: preset.reason,
+            notes: "",
+            partsChange: true,
+            partsChangeDemo: key,
+            media: { create: media },
+          },
+        });
+        await tx.garageAssistantSession.update({
+          where: { id: sessionId },
+          data: { updatedAt: new Date() },
+        });
+        await audit(tx, req, res, sessionId, "ASSISTANT_PARTS_CHANGE_DEMO_LOADED", {
+          repairId: repair.id,
+          scenario: key,
+        });
+        return { repair, created: true };
+      });
+      send(req, res, result.repair, result.created ? 201 : 200);
+    } catch (error) {
+      await Promise.all(writtenFiles.map((path) => unlink(path).catch(() => undefined)));
+      throw error;
+    }
+  });
+
   router.post("/sessions/:sessionId/repairs/:repairId/confirm", async (req, res) => {
     const sessionId = id.parse(req.params.sessionId);
     const repairId = id.parse(req.params.repairId);
     const { notes } = z
-      .object({ notes: z.string().trim().min(1).max(2000) })
+      .object({ notes: z.string().trim().max(2000).optional() })
       .strict()
       .parse(req.body);
     await database.$transaction(async (tx) => {
@@ -539,19 +654,27 @@ export function createGarageAssistantRouter(database: PrismaClient, env: Env) {
           include: { media: { select: { stage: true } } },
         })) ?? notFound();
       if (repair.confirmedAt) return;
+      if (!repair.partsChange && !notes)
+        failure("Add confirmation notes", "ASSISTANT_NOTES_REQUIRED", 400);
       if (
         !repair.media.some(({ stage }) => stage === "BEFORE") ||
         !repair.media.some(({ stage }) => stage === "AFTER")
       ) {
         failure(
-          "Add before and after photos before recording mechanic confirmation.",
+          repair.partsChange
+            ? "Add the old and new parts photo and the installed part photo."
+            : "Add before and after photos before recording mechanic confirmation.",
           "ASSISTANT_EVIDENCE_REQUIRED",
           409,
         );
       }
       await tx.garageAssistantRepair.update({
         where: { id: repairId },
-        data: { confirmedAt: new Date(), confirmedBy: actor(res).userId, notes },
+        data: {
+          confirmedAt: new Date(),
+          confirmedBy: actor(res).userId,
+          notes: notes ?? repair.notes,
+        },
       });
       await tx.garageAssistantSession.update({
         where: { id: sessionId },
@@ -613,13 +736,28 @@ export function createGarageAssistantRouter(database: PrismaClient, env: Env) {
       await mkdir(files, { recursive: true, mode: 0o700 });
       await writeFile(target, data, { flag: "wx", mode: 0o600 });
       try {
+        let replacedId: string | undefined;
         const media = await database.$transaction(async (tx) => {
           if ((await lockSession(tx, session.id, res)).completedAt) return completed();
+          let stageLimit = video ? 3 : 24;
           if (repairId) {
             const repair =
               (await tx.garageAssistantRepair.findFirst({
                 where: { id: repairId, sessionId: session.id },
               })) ?? notFound();
+            if (repair.partsChangeDemo)
+              failure(
+                "Use Add part to save workshop photos",
+                "ASSISTANT_DEMO_PHOTOS_LOCKED",
+                409,
+              );
+            stageLimit = repair.partsChange ? 1 : 2;
+            if (repair.partsChange && stage === "REPLACEMENT")
+              failure(
+                "Use the side-by-side or installed photo slot",
+                "ASSISTANT_MEDIA_FORMAT",
+                400,
+              );
             if (repair.confirmedAt)
               failure(
                 "Evidence is locked after mechanic confirmation",
@@ -652,7 +790,14 @@ export function createGarageAssistantRouter(database: PrismaClient, env: Env) {
             tx.garageAssistantMedia.count({ where: { sessionId: session.id } }),
             tx.garageAssistantMedia.count({ where }),
           ]);
-          if (allCount >= maxMedia || sectionCount >= (video ? 3 : repairId ? 2 : 24))
+          if (stageLimit === 1 && sectionCount) {
+            const previousPhoto = await tx.garageAssistantMedia.findFirstOrThrow({
+              where,
+              select: { id: true },
+            });
+            await tx.garageAssistantMedia.delete({ where: { id: previousPhoto.id } });
+            replacedId = previousPhoto.id;
+          } else if (allCount >= maxMedia || sectionCount >= stageLimit)
             failure(
               "This section has reached its evidence limit",
               "ASSISTANT_LIMIT",
@@ -679,6 +824,7 @@ export function createGarageAssistantRouter(database: PrismaClient, env: Env) {
           return stored;
         });
         if (media.id !== mediaId) await unlink(target).catch(() => undefined);
+        if (replacedId) await unlink(resolve(files, replacedId)).catch(() => undefined);
         send(req, res, media, media.id === mediaId ? 201 : 200);
       } catch (error) {
         await unlink(target).catch(() => undefined);
@@ -719,13 +865,21 @@ export function createGarageAssistantRouter(database: PrismaClient, env: Env) {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(540842119)`;
       const session = await lockSession(tx, authorized.id, res);
       if (session.completedAt) return completed();
-      const details = schema.detailsSchema.parse(session.details);
+      const { intakeDemo, ...details } = schema.storedDetailsSchema.parse(
+        session.details,
+      );
       const repair =
         input.kind === "REPAIR"
           ? ((await tx.garageAssistantRepair.findFirst({
               where: { id: input.repairId, sessionId: session.id },
             })) ?? notFound())
           : null;
+      if (repair?.partsChange)
+        failure(
+          "Parts change photos are saved as workshop evidence",
+          "ASSISTANT_MANUAL_EVIDENCE",
+          409,
+        );
       const media =
         input.kind === "PARTS"
           ? [
@@ -746,7 +900,7 @@ export function createGarageAssistantRouter(database: PrismaClient, env: Env) {
           400,
         );
       const previousParts =
-        kind === "DIAGNOSTIC"
+        kind === "DIAGNOSTIC" && !intakeDemo
           ? await tx.garageAssistantAnalysis.findMany({
               where: {
                 sessionId: session.id,
@@ -763,19 +917,22 @@ export function createGarageAssistantRouter(database: PrismaClient, env: Env) {
         .parse(session.checks)
         .map(({ title, note, status }) => ({ title, note, status }));
       const previousRepairs =
-        kind === "DIAGNOSTIC"
+        kind === "DIAGNOSTIC" && !intakeDemo
           ? await tx.garageAssistantRepair.findMany({
-              where: { sessionId: session.id },
+              where: { sessionId: session.id, partsChange: false },
               select: { part: true, reason: true, notes: true, confirmedAt: true },
               orderBy: { createdAt: "desc" },
               take: 10,
             })
           : [];
       const references = relevantReferences(
-        JSON.stringify({ details, concern: authorized.job.concern }),
+        JSON.stringify({
+          details,
+          ...(!intakeDemo && { concern: authorized.job.concern }),
+        }),
       );
       const exteriorInspection =
-        kind === "DIAGNOSTIC"
+        kind === "DIAGNOSTIC" && !intakeDemo
           ? parseAiInspection(authorized.job.aiInspection).summary
           : undefined;
       const context =
@@ -783,17 +940,19 @@ export function createGarageAssistantRouter(database: PrismaClient, env: Env) {
           ? details
           : repair
             ? { part: repair.part, reason: repair.reason, notes: repair.notes }
-            : {
-                ...details,
-                jobVehicle: authorized.job.vehicle,
-                jobConcern: authorized.job.concern,
-                legacyReport: authorized.job.report,
-                exteriorInspection,
-                checks,
-                imageFindings: previousParts.map(({ result }) => result),
-                recentRepairs: previousRepairs,
-                references,
-              };
+            : intakeDemo
+              ? { ...details, scenario: "Fictional workshop demo", references }
+              : {
+                  ...details,
+                  jobVehicle: authorized.job.vehicle,
+                  jobConcern: authorized.job.concern,
+                  legacyReport: authorized.job.report,
+                  exteriorInspection,
+                  checks,
+                  imageFindings: previousParts.map(({ result }) => result),
+                  recentRepairs: previousRepairs,
+                  references,
+                };
       const digest = fingerprint({
         version: 1,
         model: provider.model,
