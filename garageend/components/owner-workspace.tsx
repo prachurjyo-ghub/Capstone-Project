@@ -59,7 +59,7 @@ function JobDetail({ job, mechanics }: { job: Job; mechanics: Mechanic[] }) {
 }
 
 function ProfileForm() {
-  const { profile } = useGarageWorkspace();
+  const { profile } = useGarageWorkspace("OWNER");
   const [saved, setSaved] = useState(false);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -103,7 +103,7 @@ function ProfileForm() {
 }
 
 export function OwnerWorkspace() {
-  const { jobs, mechanics, profile, finance, identity } = useGarageWorkspace();
+  const { jobs, mechanics, profile, finance, identity } = useGarageWorkspace("OWNER");
   const [tab, setTab] = useState<OwnerTab>("Dashboard");
   const [filter, setFilter] = useState<Filter>("All jobs");
   const [selectedId, setSelectedId] = useState("");

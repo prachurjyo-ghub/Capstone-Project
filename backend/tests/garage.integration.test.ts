@@ -118,6 +118,29 @@ describe("Garage inspection", () => {
     }).expect(201);
     const mechanicId: string = created.body.data.member.id;
     const mechanic = await openWorkspace("mechanic", "aB%123", "MECHANIC");
+    const browser = request.agent(app);
+    const origin = env.CLIENT_ORIGINS[0]!;
+    const ownerPortal = "garage-owner";
+    const mechanicPortal = "garage-mechanic";
+    const ownerSignIn = await browser.post(api("/garage/auth/login")).set("x-auth-client", ownerPortal)
+      .send({ username: email("owner"), password: initialPassword, role: "OWNER" }).expect(200);
+    const mechanicSignIn = await browser.post(api("/garage/auth/login")).set("x-auth-client", mechanicPortal)
+      .send({ username: email("mechanic"), password: "aB%123", role: "MECHANIC" }).expect(200);
+    const refresh = (portal: string, csrf: string) => browser.post(api("/auth/refresh"))
+      .set("origin", origin).set("x-auth-client", portal).set("x-csrf-token", csrf).expect(200);
+    const refreshedOwner = await refresh(ownerPortal, ownerSignIn.body.data.csrfToken);
+    const refreshedMechanic = await refresh(mechanicPortal, mechanicSignIn.body.data.csrfToken);
+    await get("/garage/me", refreshedOwner.body.data.accessToken).expect(200)
+      .expect(({ body }) => expect(body.data.role).toBe("OWNER"));
+    await get("/garage/me", refreshedMechanic.body.data.accessToken).expect(200)
+      .expect(({ body }) => expect(body.data.role).toBe("MECHANIC"));
+    await browser.post(api("/auth/logout")).set("Authorization", bearer(refreshedOwner.body.data.accessToken))
+      .set("x-auth-client", ownerPortal).expect(200);
+    await get("/garage/me", refreshedOwner.body.data.accessToken).expect(401);
+    await browser.post(api("/auth/refresh")).set("origin", origin).set("x-auth-client", ownerPortal)
+      .set("x-csrf-token", refreshedOwner.body.data.csrfToken).expect(403);
+    await refresh(mechanicPortal, refreshedMechanic.body.data.csrfToken);
+
     const newJob = await post("/garage/jobs", owner).send({
       customer: email("client"), vehicle: "Toyota Axio", registration: "DHAKA-10", service: "Brakes", concern: "Grinding",
     }).expect(201);

@@ -39,11 +39,25 @@ export type GarageIdentity = Mechanic & { role: GarageRole };
 export const garageServices = ["Diagnostics", "Brakes", "AC service", "Electrical", "Body repair", "Routine service"];
 
 const base = (process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:4000/api/v1").replace(/\/$/, "");
-let token = "";
-let refreshing: Promise<boolean> | undefined;
-let state: GarageWorkspace | null = null;
-let message = "";
+type WorkspaceSession = {
+  token: string;
+  refreshing?: Promise<boolean>;
+  workspace: GarageWorkspace | null;
+  message: string;
+};
+const sessions: Record<GarageRole, WorkspaceSession> = {
+  OWNER: { token: "", workspace: null, message: "" },
+  MECHANIC: { token: "", workspace: null, message: "" },
+};
 const subscribers = new Set<() => void>();
+const authClient = (role: GarageRole) => role === "OWNER" ? "garage-owner" : "garage-mechanic";
+
+function currentRole(): GarageRole {
+  const workspace = window.location.pathname.split("/")[1];
+  if (workspace === "owner") return "OWNER";
+  if (workspace === "mechanic") return "MECHANIC";
+  throw new Error("Open a garage workspace to continue.");
+}
 
 function subscribe(listener: () => void) {
   subscribers.add(listener);
@@ -52,16 +66,16 @@ function subscribe(listener: () => void) {
 function notify() {
   subscribers.forEach((listener) => listener());
 }
-export function useWorkspaceError() {
-  return useSyncExternalStore(subscribe, () => message, () => "");
+export function useWorkspaceError(role: GarageRole) {
+  return useSyncExternalStore(subscribe, () => sessions[role].message, () => "");
 }
-export function useGarageWorkspace() {
-  const workspace = useSyncExternalStore(subscribe, () => state, () => null);
+export function useGarageWorkspace(role: GarageRole) {
+  const workspace = useSyncExternalStore(subscribe, () => sessions[role].workspace, () => null);
   if (!workspace) throw new Error("Garage workspace must be loaded before rendering");
   return workspace;
 }
-function csrfCookie() {
-  const name = (process.env.NEXT_PUBLIC_CSRF_COOKIE_NAME || "partsarc_csrf") + "_garage=";
+function csrfCookie(role: GarageRole) {
+  const name = `${process.env.NEXT_PUBLIC_CSRF_COOKIE_NAME || "partsarc_csrf"}_${authClient(role)}=`;
   return document.cookie.split("; ").find((entry) => entry.startsWith(name))?.slice(name.length);
 }
 async function responseData<T>(response: Response): Promise<T> {
@@ -70,79 +84,78 @@ async function responseData<T>(response: Response): Promise<T> {
   if (!response.ok) throw new Error(payload?.error?.message || "The garage request could not be completed.");
   return payload.data as T;
 }
-function refresh() {
-  if (!refreshing) {
-    refreshing = (async () => {
-      const csrf = csrfCookie();
+function refresh(role: GarageRole) {
+  const session = sessions[role];
+  if (!session.refreshing) {
+    session.refreshing = (async () => {
+      const csrf = csrfCookie(role);
       if (!csrf) return false;
       const response = await fetch(base + "/auth/refresh", {
         method: "POST", credentials: "include",
-        headers: { "x-auth-client": "garage", "x-csrf-token": decodeURIComponent(csrf) },
+        headers: { "x-auth-client": authClient(role), "x-csrf-token": decodeURIComponent(csrf) },
       });
       if (!response.ok) {
-        token = "";
+        session.token = "";
         return false;
       }
-      token = (await responseData<{ accessToken: string }>(response)).accessToken;
+      session.token = (await responseData<{ accessToken: string }>(response)).accessToken;
       return true;
-    })().finally(() => { refreshing = undefined; });
+    })().finally(() => { session.refreshing = undefined; });
   }
-  return refreshing;
+  return session.refreshing;
 }
-async function request(path: string, init: RequestInit = {}, authenticated = true) {
-  if (authenticated && !token && !await refresh()) throw new Error("Sign in to continue.");
+async function request(path: string, init: RequestInit = {}, role = currentRole(), authenticated = true) {
+  const session = sessions[role];
+  if (authenticated && !session.token && !await refresh(role)) throw new Error("Sign in to continue.");
   const headers = new Headers(init.headers);
-  headers.set("x-auth-client", "garage");
+  headers.set("x-auth-client", authClient(role));
   const send = () => {
-    if (authenticated) headers.set("Authorization", "Bearer " + token);
+    if (authenticated) headers.set("Authorization", "Bearer " + session.token);
     return fetch(base + path, { ...init, headers, credentials: "include", cache: "no-store" });
   };
   const response = await send();
-  if (authenticated && response.status === 401 && await refresh()) return send();
+  if (authenticated && response.status === 401 && await refresh(role)) return send();
   return response;
 }
 function json(method: string, value: unknown): RequestInit {
   return { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(value) };
 }
-async function api<T>(path: string, init?: RequestInit, authenticated = true) {
-  return responseData<T>(await request(path, init, authenticated));
+async function api<T>(path: string, init?: RequestInit, role?: GarageRole, authenticated = true) {
+  return responseData<T>(await request(path, init, role, authenticated));
 }
 export async function login(username: string, password: string, role: GarageRole) {
-  const previous = token;
-  try {
-    token = (await api<{ accessToken: string }>("/garage/auth/login", json("POST", { username, password, role }), false)).accessToken;
-    return await garageIdentity();
-  } catch (error) {
-    token = previous;
-    throw error;
-  }
+  const login = await api<{ accessToken: string }>("/garage/auth/login", json("POST", { username, password, role }), role, false);
+  sessions[role].token = login.accessToken;
 }
-export const garageIdentity = () => api<GarageIdentity>("/garage/me");
-export async function logout() {
-  await api("/auth/logout", { method: "POST" });
-  token = "";
-  message = "";
+export async function logout(role: GarageRole) {
+  await api("/auth/logout", { method: "POST" }, role);
+  const session = sessions[role];
+  session.token = "";
+  session.message = "";
 }
-export async function loadWorkspace() {
-  const workspace = await api<GarageWorkspace>("/garage/workspace");
-  state = workspace;
+export async function loadWorkspace(role = currentRole()) {
+  const workspace = await api<GarageWorkspace>("/garage/workspace", undefined, role);
+  if (workspace.identity.role !== role) throw new Error("Sign in with the account for this workspace.");
+  sessions[role].workspace = workspace;
   notify();
 }
 async function mutate<T>(path: string, init: RequestInit, onError?: (message: string) => void) {
-  message = "";
+  const role = currentRole();
+  const session = sessions[role];
+  session.message = "";
   notify();
   try {
-    const result = await api<T>(path, init);
+    const result = await api<T>(path, init, role);
     try {
-      await loadWorkspace();
+      await loadWorkspace(role);
     } catch {
-      message = "Your change was saved. Reload to see the latest workspace.";
+      session.message = "Your change was saved. Reload to see the latest workspace.";
       notify();
     }
     return { result };
   } catch (error) {
-    message = error instanceof Error ? error.message : "Could not save the change.";
-    onError?.(message);
+    session.message = error instanceof Error ? error.message : "Could not save the change.";
+    onError?.(session.message);
     notify();
     return null;
   }
@@ -162,15 +175,16 @@ export function deleteEvidence(id: string, fileId: string) {
   return mutate(jobPath(id) + "/evidence/" + encodeURIComponent(fileId), { method: "DELETE" });
 }
 export async function downloadEvidence(id: string, evidence: Evidence) {
+  const role = currentRole();
   try {
-    const response = await request(jobPath(id) + "/evidence/" + encodeURIComponent(evidence.id));
+    const response = await request(jobPath(id) + "/evidence/" + encodeURIComponent(evidence.id), undefined, role);
     if (!response.ok) await responseData(response);
     const url = URL.createObjectURL(await response.blob());
     const link = Object.assign(document.createElement("a"), { href: url, download: evidence.name });
     link.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   } catch (error) {
-    message = error instanceof Error ? error.message : "Could not download evidence.";
+    sessions[role].message = error instanceof Error ? error.message : "Could not download evidence.";
     notify();
   }
 }

@@ -38,12 +38,13 @@ export function Workspace<T extends string>({ role, name, photo, garage, tab, ta
   const isOwner = role === "owner";
   const initials = name.trim().split(/\s+/).map((word) => word[0]).slice(0, 2).join("");
   const router = useRouter();
-  const error = useWorkspaceError();
+  const sessionRole = isOwner ? "OWNER" : "MECHANIC";
+  const error = useWorkspaceError(sessionRole);
   const [signOutError, setSignOutError] = useState("");
 
   async function signOut() {
     try {
-      await logout();
+      await logout(sessionRole);
       router.replace("/login");
     } catch (error) {
       setSignOutError(error instanceof Error ? error.message : "Unable to sign out.");

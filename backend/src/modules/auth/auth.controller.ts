@@ -4,7 +4,7 @@ import { AppError } from "../../shared/errors/app-error.js";
 import { sendSuccess } from "../../shared/utils/response.js";
 import type { AuthService, RequestMetadata } from "./auth.service.js";
 import { clearAuthCookies, setAuthCookies } from "./auth.cookies.js";
-import { authCookieName, resolveAuthClient } from "./auth-client.js";
+import { authCookieName, garageAuthRole, resolveAuthClient } from "./auth-client.js";
 
 export function requestMetadata(req: Request): RequestMetadata {
   return {
@@ -57,7 +57,7 @@ export function createAuthController(service: AuthService, env: Env) {
           refreshToken,
           csrfToken,
           requestMetadata(req),
-          client === "garage",
+          garageAuthRole(client) ?? (client === "garage"),
         );
         setAuthCookies(res, session.refreshToken, session.csrfToken, env, client);
         sendSuccess(res, publicSession(session), 200, req.requestId);

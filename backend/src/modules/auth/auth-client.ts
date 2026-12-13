@@ -1,7 +1,16 @@
+import type { GarageRole } from "@prisma/client";
 import type { Request } from "express";
 import { AppError } from "../../shared/errors/app-error.js";
 
-const authClients = ["customer", "supplier", "admin", "garage"] as const;
+const garageClients = { OWNER: "garage-owner", MECHANIC: "garage-mechanic" } as const;
+const authClients = ["customer", "supplier", "admin", "garage", ...Object.values(garageClients)] as const;
+
+export const garageAuthClient = (role: GarageRole) => garageClients[role];
+
+export function garageAuthRole(client?: AuthClient): GarageRole | undefined {
+  if (client === garageClients.OWNER) return "OWNER";
+  if (client === garageClients.MECHANIC) return "MECHANIC";
+}
 export type AuthClient = (typeof authClients)[number];
 
 export function resolveAuthClient(req: Request): AuthClient | undefined {

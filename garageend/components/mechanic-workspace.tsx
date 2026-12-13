@@ -207,7 +207,7 @@ function ReportEditor({ job, garageName, onSubmitted }: { job: Job; garageName: 
 }
 
 export function MechanicWorkspace() {
-  const { jobs, identity: mechanic, profile } = useGarageWorkspace();
+  const { jobs, identity: mechanic, profile } = useGarageWorkspace("MECHANIC");
   const [tab, setTab] = useState<MechanicTab>("Dashboard");
   const [showClosed, setShowClosed] = useState(false);
   const [selectedId, setSelectedId] = useState("");

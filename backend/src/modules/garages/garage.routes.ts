@@ -10,6 +10,7 @@ import { sendSuccess } from "../../shared/utils/response.js";
 import { recordAudit } from "../auth/audit.service.js";
 import { createAuthRateLimits } from "../auth/auth.rate-limit.js";
 import { publicSession, requestMetadata } from "../auth/auth.controller.js";
+import { garageAuthClient } from "../auth/auth-client.js";
 import { setAuthCookies } from "../auth/auth.cookies.js";
 import type { AuthService } from "../auth/auth.service.js";
 import { hashPassword, verifyPassword } from "../auth/password.js";
@@ -254,7 +255,8 @@ export function createGarageRoutes(database: PrismaClient, env: Env, auth: AuthS
       fail("Invalid credentials or inactive garage access", "INVALID_CREDENTIALS", 401);
     }
     const session = await auth.login({ email: member.user.email, password: input.password }, requestMetadata(req), true);
-    setAuthCookies(res, session.refreshToken, session.csrfToken, env, "garage");
+    const client = req.header("x-auth-client") === "garage" ? "garage" : garageAuthClient(member.role);
+    setAuthCookies(res, session.refreshToken, session.csrfToken, env, client);
     res.setHeader("Cache-Control", "no-store");
     successful(res, req, publicSession(session));
   });

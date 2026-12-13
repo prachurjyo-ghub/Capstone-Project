@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { FiArrowRight, FiBriefcase, FiEye, FiEyeOff, FiLock, FiTool, FiUser } from "react-icons/fi";
 import { ThemeToggle } from "./theme-toggle";
 import "../app/garage-login.css";
-import { garageIdentity, loadWorkspace, login, type GarageRole } from "./workspace-state";
+import { loadWorkspace, login, type GarageRole } from "./workspace-state";
 
 const destination = (role: GarageRole) => role === "OWNER" ? "/owner" : "/mechanic";
 const errorText = (error: unknown) => error instanceof Error ? error.message : "Unable to reach the garage service.";
@@ -34,8 +34,8 @@ export function GarageLogin() {
     setBusy(true);
     setError("");
     try {
-      const identity = await login(String(fields.get("username")), String(fields.get("password")), role);
-      router.replace(destination(identity.role));
+      await login(String(fields.get("username")), String(fields.get("password")), role);
+      router.replace(destination(role));
     } catch (error) {
       setError(errorText(error));
     } finally {
@@ -91,7 +91,6 @@ export function GarageLogin() {
 }
 
 export function GarageGate({ role, children }: { role: GarageRole; children: ReactNode }) {
-  const router = useRouter();
   const [stage, setStage] = useState<"loading" | "ready" | "error">("loading");
   const [error, setError] = useState("");
 
@@ -99,14 +98,8 @@ export function GarageGate({ role, children }: { role: GarageRole; children: Rea
     let current = true;
     async function open() {
       try {
-        const identity = await garageIdentity();
-        if (!current) return;
-        if (identity.role !== role) {
-          router.replace(destination(identity.role));
-        } else {
-          await loadWorkspace();
-          if (current) setStage("ready");
-        }
+        await loadWorkspace(role);
+        if (current) setStage("ready");
       } catch (error) {
         if (current) {
           setError(errorText(error));
@@ -116,7 +109,7 @@ export function GarageGate({ role, children }: { role: GarageRole; children: Rea
     }
     void open();
     return () => { current = false; };
-  }, [role, router]);
+  }, [role]);
 
   if (stage === "ready") return children;
   if (stage === "error") return <AccessCard><h1>Garage access</h1><p role="alert">{error}</p><a href="/login" className="button primary">Go to sign in</a></AccessCard>;

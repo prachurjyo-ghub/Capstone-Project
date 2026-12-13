@@ -1,5 +1,5 @@
 import { randomUUID, timingSafeEqual } from "node:crypto";
-import { AccountStatus, Prisma, type PrismaClient, UserRole } from "@prisma/client";
+import { AccountStatus, Prisma, type GarageRole, type PrismaClient, UserRole } from "@prisma/client";
 import type { Env } from "../../config/env.js";
 import { AppError } from "../../shared/errors/app-error.js";
 import type {
@@ -356,7 +356,7 @@ export class AuthService {
     rawRefreshToken: string,
     rawCsrfToken: string,
     meta: RequestMetadata,
-    garage = false,
+    garage: boolean | GarageRole = false,
   ): Promise<SessionResponse> {
     const now = new Date();
     const tokenHash = hashOpaqueToken(rawRefreshToken, this.env);
@@ -376,7 +376,7 @@ export class AuthService {
         },
       });
 
-      if (!current || (current.user.role === UserRole.GARAGE_USER) !== garage)
+      if (!current || (current.user.role === UserRole.GARAGE_USER) !== Boolean(garage))
         return { type: "invalid" } as const;
 
       if (isManagedAccount(current.user.role)) {
@@ -385,7 +385,8 @@ export class AuthService {
       }
 
       if (garage && !await tx.garageMembership.findFirst({
-        where: { userId: current.userId, active: true, garage: { terminatedAt: null, endsAt: { gt: now } } },
+        where: { userId: current.userId, active: true, role: typeof garage === "string" ? garage : undefined,
+          garage: { terminatedAt: null, endsAt: { gt: now } } },
         select: { id: true },
       })) return { type: "invalid" } as const;
 

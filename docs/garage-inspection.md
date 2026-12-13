@@ -82,7 +82,7 @@ Add one **Garages** menu item in `adminend` at `/garages`, available to authoriz
 
 ## Garage portal sign-in
 
-Build one sign-in screen in `garageend` with **Garage Owner** and **Mechanic** choices, then email or username and password. The API verifies the credentials, garage access and active membership, and confirms that the selected role matches the account. Open each role’s **Dashboard** after sign-in. Protect each workspace route and API action based on the confirmed membership. Garage sessions use a dedicated `garage` cookie namespace so they can coexist with the customer, supplier and admin sessions.
+Build one sign-in screen in `garageend` with **Garage Owner** and **Mechanic** choices, then email or username and password. The API verifies the credentials, garage access and active membership, and confirms that the selected role matches the account. Open each role’s **Dashboard** after sign-in. Protect each workspace route and API action based on the confirmed membership. Garage Owner and Mechanic use separate `garage-owner` and `garage-mechanic` session cookies. Sign in once per role to use both workspaces in separate tabs of the same browser.
 
 Owners and mechanics contact PartsArc Operations for a reset. Admin sets a replacement in **Garages** and shares it privately with the account holder.
 
