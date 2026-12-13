@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { FiArrowRight, FiCheck, FiClipboard, FiClock, FiEdit2, FiPlus, FiTool, FiUser, FiX } from "react-icons/fi";
-import { createMechanic, garageServices, jobAction, loadWorkspace, saveJob, saveMechanic, saveProfile, useGarageWorkspace, type Job, type Mechanic } from "./workspace-state";
+import { createMechanic, garageServices, getGarageAreas, jobAction, loadWorkspace, saveJob, saveMechanic, saveProfile, useGarageWorkspace, type Job, type Mechanic } from "./workspace-state";
 import { FinanceTotals, FinanceView } from "./finance";
 import { JobHandover } from "./job-handover";
 import { PartsChangeReport } from "./assistant/parts-change";
@@ -62,6 +62,14 @@ function JobDetail({ job, mechanics }: { job: Job; mechanics: Mechanic[] }) {
 
 function ProfileForm() {
   const { profile } = useGarageWorkspace("OWNER");
+  const [areas, setAreas] = useState(() => [...new Set(["Mirpur", "Dhanmondi", "Uttara", profile.area].filter(Boolean))]);
+  useEffect(() => {
+    let active = true;
+    void getGarageAreas().then((options) => {
+      if (active) setAreas(options.map(({ area }) => area));
+    }).catch(() => undefined);
+    return () => { active = false };
+  }, []);
   const [saved, setSaved] = useState(false);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -85,7 +93,7 @@ function ProfileForm() {
       <h2>Public garage information</h2>
       <div className="form-grid">
         <label>Garage name<input name="name" required defaultValue={profile.name} /></label>
-        <div className="field-label"><span>Area</span><GarageSelect label="Area" name="area" defaultValue={profile.area} options={["Mirpur", "Dhanmondi", "Uttara"]} required /></div>
+        <div className="field-label"><span>Area</span><GarageSelect label="Area" name="area" defaultValue={profile.area} options={areas} required /></div>
         <div className="field-label"><span>Garage type</span><GarageSelect label="Garage type" name="type" defaultValue={profile.type} options={["General workshop", "Specialist workshop", "Body shop"]} required /></div>
         <label>Public phone<input name="phone" type="tel" required defaultValue={profile.phone} placeholder="e.g. +880 1…" /></label>
         <label>Street address<input name="address" defaultValue={profile.address} required /></label>

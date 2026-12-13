@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-export const garageAreas = ["Mirpur", "Dhanmondi", "Uttara"] as const;
+import { garageAreas, garageDivisions } from "./garage-areas.js";
 export const garageTypes = ["General workshop", "Specialist workshop", "Body shop"] as const;
 export const garageServices = ["Diagnostics", "Brakes", "AC service", "Electrical", "Body repair", "Routine service"] as const;
 
@@ -20,16 +20,17 @@ const accountCreation = credentials.extend({
 });
 export const createMechanic = accountCreation.refine((value) => Boolean(value.username || value.email), "Enter a username or email");
 export const createGarage = accountCreation.extend({
-  garageName: text(160).min(2), contactPhone: phone, months: z.number().int().min(1).max(120),
+  garageName: text(160).min(2), contactPhone: z.union([phone, z.literal("")]).default(""), months: z.number().int().min(1).max(120),
   amount: money.nullable().optional(),
+  district: z.enum(garageAreas).optional(),
 }).refine((value) => Boolean(value.username || value.email), "Enter an owner username or email");
 export const signIn = z.object({
   username: z.union([username, email]), password: z.string().min(1).max(128), role: z.enum(["OWNER", "MECHANIC"]),
 }).strict();
 export const directory = z.object({
-  area: z.enum(garageAreas), service: z.enum(garageServices).optional(), type: z.enum(garageTypes).optional(),
+  area: z.enum(garageAreas).optional(), division: z.enum(garageDivisions).optional(), service: z.enum(garageServices).optional(), type: z.enum(garageTypes).optional(),
   page: z.coerce.number().int().min(1).max(1000).default(1),
-}).strict();
+}).strict().refine(({ area, division }) => Boolean(area || division), "Choose an area or division");
 export const garageProfile = z.object({
   name: text(160).min(2), area: z.union([z.enum(garageAreas), z.literal("")]),
   type: z.union([z.enum(garageTypes), z.literal("")]),

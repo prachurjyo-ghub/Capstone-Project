@@ -144,6 +144,10 @@ export async function logout(role: GarageRole) {
   session.token = "";
   session.message = "";
 }
+export function getGarageAreas() {
+  return api<{ area: string; division: string | null }[]>("/garages/areas");
+}
+
 export async function loadWorkspace(role = currentRole()) {
   const workspace = await api<GarageWorkspace>("/garage/workspace", undefined, role);
   if (workspace.identity.role !== role) throw new Error("Sign in with the account for this workspace.");

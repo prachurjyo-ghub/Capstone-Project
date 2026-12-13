@@ -17,6 +17,7 @@ import { hashPassword, verifyPassword } from "../auth/password.js";
 import { validateRequestImage } from "../requests/image-validation.js";
 import { addCalendarMonths } from "../subscriptions/subscription.service.js";
 import * as schema from "./garage.schemas.js";
+import { garageAreas, garageDivision } from "./garage-areas.js";
 import { createGarageAssistantRouter } from "./assistant/assistant.routes.js";
 import { aiReportFindings, aiSummary, associateParts, inferenceResult, inspectInput, parseAiInspection, reviewInput, type AiImage } from "./ai-inspection.js";
 
@@ -186,18 +187,23 @@ export function createGarageRoutes(database: PrismaClient, env: Env, auth: AuthS
     });
   }
 
+  router.get("/garages/areas", (req, res) => {
+    successful(res, req, garageAreas.map((area) => ({ area, division: garageDivision(area) })));
+  });
   router.get("/garages", async (req, res) => {
-    const { area, type, service, page } = schema.directory.parse(req.query);
-    const where = { ...active(), area, type, published: true, ...(service ? { services: { has: service } } : {}) };
+    const { area, division, type, service, page } = schema.directory.parse(req.query);
+    const areas = garageAreas.filter((entry) => (!area || entry === area) && (!division || garageDivision(entry) === division));
+    const where = { ...active(), area: { in: areas }, type, published: true, ...(service ? { services: { has: service } } : {}) };
     const [items, total] = await database.$transaction([
       database.garage.findMany({ where, select: publicFields, orderBy: [{ name: "asc" }, { slug: "asc" }], skip: (page - 1) * 24, take: 24 }),
       database.garage.count({ where }),
     ]);
-    successful(res, req, { items, total, page });
+    successful(res, req, { items: items.map((item) => ({ ...item, division: garageDivision(item.area) })), total, page });
   });
   router.get("/garages/:slug", async (req, res) => {
     const item = await database.garage.findFirst({ where: { ...active(), slug: req.params.slug, published: true }, select: publicFields });
-    successful(res, req, item ?? missing());
+    if (!item) return missing();
+    successful(res, req, { ...item, division: garageDivision(item.area) });
   });
 
   router.get("/admin/garages", authenticate, manager, async (req, res) => {
@@ -220,7 +226,14 @@ export function createGarageRoutes(database: PrismaClient, env: Env, auth: AuthS
     const garageId = await checkUnique(database.$transaction(async (tx) => {
       const slug = input.garageName.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 65);
       const garage = await tx.garage.create({ data: { name: input.garageName, contactPhone: input.contactPhone,
-        slug: `${slug || "garage"}-${randomBytes(5).toString("hex")}`, endsAt: addCalendarMonths(new Date(), input.months), amount: input.amount } });
+        slug: `${slug || "garage"}-${randomBytes(5).toString("hex")}`, endsAt: addCalendarMonths(new Date(), input.months), amount: input.amount,
+        ...(input.district && {
+          area: input.district, type: "General workshop",
+          address: `${input.district}, ${garageDivision(input.district)} Division`,
+          services: ["Diagnostics", "Brakes", "Routine service"],
+          published: true,
+        }),
+      } });
       await createMember(tx, garage.id, input, "OWNER", passwordHash);
       await recordAudit(tx, { actorUserId: req.auth!.id, requestId: req.requestId, entityType: "GARAGE", entityId: garage.id, action: "GARAGE_CREATED" });
       return garage.id;
@@ -310,7 +323,7 @@ export function createGarageRoutes(database: PrismaClient, env: Env, auth: AuthS
   router.put("/garage/profile", authenticate, garageOnly, async (req, res) => {
     const member = await access(req, true);
     const profile = schema.garageProfile.parse(req.body);
-    const published = !!(profile.area && profile.type && profile.address && profile.phone && profile.services.length);
+    const published = !!(profile.area && profile.type && profile.address && profile.services.length);
     await database.garage.update({ where: { id: member.garageId }, data: { ...profile, published } });
     successful(res, req, { published });
   });

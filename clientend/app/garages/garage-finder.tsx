@@ -7,7 +7,7 @@ import { FiArrowUpRight, FiCheck, FiChevronDown, FiMapPin, FiSearch, FiTool, FiT
 
 import * as Select from "@/components/ui/select";
 
-const areas = ["Mirpur", "Dhanmondi", "Uttara"];
+const initialAreas = ["Dhaka", "Mirpur", "Dhanmondi", "Uttara"];
 const services = ["Diagnostics", "Brakes", "AC service", "Electrical", "Body repair", "Routine service"];
 const types = ["General workshop", "Specialist workshop", "Body shop"];
 
@@ -51,7 +51,19 @@ function SearchField({ label, name, icon, value, options, empty }: {
 export function GarageFinder() {
   const router = useRouter();
   const query = useSearchParams();
-  const area = areas.find((item) => item === query.get("area")) ?? areas[0];
+  const [areas, setAreas] = useState(initialAreas);
+  const area = query.get("area") || areas[0];
+  useEffect(() => {
+    const controller = new AbortController();
+    fetch(`${api}/garages/areas`, { signal: controller.signal })
+      .then((response) => response.ok ? response.json() : null)
+      .then((payload) => {
+        if (payload?.data?.length)
+          setAreas(payload.data.map((entry: { area: string }) => entry.area));
+      })
+      .catch(() => undefined);
+    return () => controller.abort();
+  }, []);
   const service = services.find((item) => item === query.get("service")) ?? "";
   const type = types.find((item) => item === query.get("type")) ?? "";
   const page = Math.max(1, Math.min(1000, Math.trunc(Number(query.get("page"))) || 1));
@@ -100,7 +112,7 @@ export function GarageFinder() {
       <main>
         <section className="gf-hero" aria-labelledby="finder-title">
           <div className="gf-wrap gf-hero-inner">
-            <p className="gf-location"><FiMapPin aria-hidden="true" /> Dhaka workshop directory</p>
+            <p className="gf-location"><FiMapPin aria-hidden="true" /> Bangladesh workshop directory</p>
             <h1 id="finder-title">Find a garage<span>.</span></h1>
             <p>Find a workshop in your area that offers the service your car needs.</p>
           </div>
@@ -131,7 +143,7 @@ export function GarageFinder() {
                     <p className="gf-meta"><FiMapPin aria-hidden="true" /> {garage.address}</p>
                     <ul className="gf-tags" aria-label="Offered services">{garage.services.map((item) => <li key={item}>{item}</li>)}</ul>
                     <Link className="gf-link" href={`/garages/${garage.slug}`}>View garage <FiArrowUpRight aria-hidden="true" /></Link>
-                    <a className="gf-link" href={`tel:${garage.phone.replace(/[ -]/g, "")}`}>Call workshop</a>
+                    {garage.phone && <a className="gf-link" href={`tel:${garage.phone.replace(/[ -]/g, "")}`}>Call workshop</a>}
                   </li>
                 ))}
               </ul>
