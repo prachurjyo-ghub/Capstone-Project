@@ -28,7 +28,7 @@ export default function GarageDetail() {
       <h1 className="text-3xl font-bold">{garage.name}</h1>
       <p>{garage.description}</p><p>{garage.address}</p>{garage.hours && <p>{garage.hours}</p>}
       <ul className="gf-tags">{garage.services.map((service) => <li key={service}>{service}</li>)}</ul>
-      <a className="gf-link" href={`tel:${garage.phone.replace(/[ -]/g, "")}`}>Call {garage.phone}</a>
+      {garage.phone && <a className="gf-link" href={`tel:${garage.phone.replace(/[ -]/g, "")}`}>Call {garage.phone}</a>}
     </article> : !error && <p role="status">Loading garage…</p>}
   </div></main>;
 }

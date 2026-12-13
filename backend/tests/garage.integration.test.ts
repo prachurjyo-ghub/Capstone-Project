@@ -83,6 +83,20 @@ describe("Garage inspection", () => {
     await get("/admin/garages", client).expect(403);
     const garage = await createGarage(admin, "owner");
     const another = await createGarage(admin, "other");
+    await request(app).get(api("/garages/areas")).expect(200).expect(({ body }) => {
+      expect(body.data).toHaveLength(67);
+      expect(body.data).toContainEqual({ area: "Rangamati", division: "Chattogram" });
+    });
+    const districtGarage = await request(app).post(api("/admin/garages"))
+      .set("authorization", `Bearer ${admin}`)
+      .send({ garageName: "Rangamati Garage", name: "Rangamati Owner", email: email("district"), password: initialPassword, district: "Rangamati", months: 1 })
+      .expect(201);
+    garageIds.push(districtGarage.body.data.garageId);
+    await request(app).get(api("/garages?division=Chattogram&area=Rangamati")).expect(200).expect(({ body }) => {
+      expect(body.data.items).toEqual(expect.arrayContaining([
+        expect.objectContaining({ name: "Rangamati Garage", area: "Rangamati", division: "Chattogram" }),
+      ]));
+    });
     await garageLogin(email("owner"), initialPassword, "MECHANIC").expect(401);
     await request(app).post(api("/auth/login")).send({ email: email("owner"), password: initialPassword }).expect(401);
     const owner = await openWorkspace("owner", initialPassword, "OWNER");
