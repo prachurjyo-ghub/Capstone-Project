@@ -150,7 +150,7 @@ export function OwnerWorkspace() {
           setFormError("This username is already used in your garage.");
           return;
         }
-        const input = { name: field("name"), username, email: field("email") };
+        const input = { name: field("name"), username, ...(editing ? { email: field("email") } : {}) };
         const result = editing
           ? await saveMechanic(input, editing)
           : await createMechanic({ ...input, password: field("password") });
@@ -257,7 +257,7 @@ export function OwnerWorkspace() {
           {mechanics.map((mechanic) => (
             <div className="team-row" key={mechanic.id}>
               <span className="avatar"><FiUser aria-hidden="true" /></span>
-              <div><strong>{mechanic.name}</strong><p className="muted">{mechanic.email} · {mechanic.active ? "Active" : "Inactive"}</p></div>
+              <div><strong>{mechanic.name}</strong><p className="muted">{mechanic.email || mechanic.username} · {mechanic.active ? "Active" : "Inactive"}</p></div>
               <div className="team-actions">
                 <button className="button secondary" type="button" onClick={() => openModal("mechanic", mechanic)}><FiEdit2 aria-hidden="true" /> Edit</button>
                 <button className="button secondary" type="button" onClick={() => saveMechanic(mechanic, { id: mechanic.id, active: !mechanic.active })}>{mechanic.active ? "Deactivate" : "Activate"}</button>
@@ -286,8 +286,8 @@ export function OwnerWorkspace() {
             <>
               <label>Full name<input name="name" required defaultValue={editing?.name} /></label>
               <label>Username<input name="username" required defaultValue={editing?.username} /></label>
-              <label>Email<input name="email" type="email" required defaultValue={editing?.email} /></label>
-              {!editing && <label>Password <small className="muted">6 to 8 digits</small><input name="password" type="password" autoComplete="new-password" inputMode="numeric" pattern="[0-9]{6,8}" maxLength={8} required /></label>}
+              {editing && <label>Email (optional)<input name="email" type="email" defaultValue={editing.email} /></label>}
+              {!editing && <label>Password <small className="muted">4 to 6 digits</small><input name="password" type="password" autoComplete="new-password" inputMode="numeric" pattern="[0-9]{4,6}" maxLength={6} required /></label>}
             </>
           )}
           {formError && <p className="form-error" role="alert">{formError}</p>}

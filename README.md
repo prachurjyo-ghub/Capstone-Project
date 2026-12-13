@@ -84,7 +84,7 @@ The migrations initialize the schema. Create demonstration data through the appl
 
 ### Garage inspection
 
-Admin creates the garage and owner under **Garages**. The owner signs in with their email and assigned password, then creates mechanic accounts in the garage workspace. Use 6 to 8 digits for these passwords and share them privately. Garage users and suppliers contact PartsArc Operations for resets. Admin can set a replacement password from the member's row.
+Admin creates the garage and owner under **Garages**. The owner signs in with a username or email and their assigned password, then creates mechanic accounts with a username in the garage workspace. Use 4 to 6 digits for new garage passwords and share them privately. Garage users and suppliers contact PartsArc Operations for resets. Admin can set a replacement password from the member's row.
 
 In **New Job**, enter an existing customer's account email to link the report to **Garage Reports**, or leave it blank for a walk-in. The owner can assign an active mechanic during intake or later. Walk-in reports are available from the garage owner.
 

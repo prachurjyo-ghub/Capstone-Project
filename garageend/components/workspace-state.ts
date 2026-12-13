@@ -187,7 +187,7 @@ export function inspectEvidence(id: string, fileId: string, model: AiModel["name
 export function reviewAiFinding(id: string, findingId: string, action: "confirm" | "reject" | "correct", label?: string) {
   return mutate<AiInspection>(jobPath(id) + "/ai-findings/review", json("POST", { findingId, action, ...(label ? { label } : {}) }));
 }
-type MemberInput = Pick<Mechanic, "name" | "email" | "username">;
+type MemberInput = Pick<Mechanic, "name" | "username"> & { email?: string };
 export function saveMechanic(value: MemberInput, member: Pick<Mechanic, "id" | "active">) {
   const { name, email, username } = value;
   return mutate("/garage/mechanics/" + encodeURIComponent(member.id), json("PUT", { name, email, username, active: member.active }));

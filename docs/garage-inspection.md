@@ -70,14 +70,14 @@ Add one **Garages** menu item in `adminend` at `/garages`, available to authoriz
 | Create Garage field | Requirement |
 | --- | --- |
 | Garage name | Required |
-| Owner name, phone and contact email | Required. These are admin contact details. The owner supplies the public phone separately. |
-| Owner password | Admin enters 6 to 8 digits and shares the password privately with the owner. |
+| Owner name, phone and username | Required in the admin form. Contact email is optional. The owner supplies the public phone separately. |
+| Owner password | Admin enters 4 to 6 digits and shares the password privately with the owner. |
 | Access duration in months | Required positive whole number. Start access at creation and display the calculated expiry. |
 | Amount received in BDT | Optional manual amount. Allow zero for complimentary access and leave blank when no amount has been recorded. |
 
 - Show garage name, owner email, access end date, amount received, and status. Use **Active**, **Expired**, and **Terminated**. Display an incomplete profile separately so admin can distinguish access from directory visibility.
 - **Terminate access** asks for confirmation, blocks both garage roles immediately and removes the garage from customer search and its public detail route. Preserve jobs, reports, and records. Check expiry on requests so the cut-off works even when the worker is stopped.
-- **Reset password** lets admin set a new password of 6 to 8 digits for an owner or mechanic. Reset revokes their active sessions.
+- **Reset password** lets admin set a new password of 4 to 6 digits for an owner or mechanic. Reset revokes their active sessions.
 - Store password hashes and audit access changes. [Existing supplier onboarding](../backend/src/modules/suppliers/supplier.service.ts)
 
 ## Garage portal sign-in
@@ -94,7 +94,7 @@ Use five menu items. Keep account actions under the avatar. Start on **Dashboard
 | --- | --- |
 | **Dashboard** | Recorded revenue, expenses, net profit or loss, sales entry count and urgent jobs. |
 | **Jobs** | **New Job** button, filters for **Needs assignment**, **Assigned**, **Ready for review** and **Closed**. Each row or card shows job reference, vehicle, mechanic and status. The detail screen contains intake data, assignment, and **Report**, **Quotation** and **Evidence** sections. |
-| **Mechanics** | The owner adds each mechanic's name, username, email and password, and shares their sign-in credentials privately. The owner can edit mechanic details or deactivate a membership. |
+| **Mechanics** | The owner adds each mechanic's name, username and password, and shares their sign-in credentials privately. The owner can edit mechanic details or deactivate a membership. |
 | **Finance** | Add, edit or remove a received payment or expense with a date, description and amount. |
 | **Garage Profile** | Public name, garage type, area, street address, public phone, offered services, optional hours and short description. Use **Save Profile**. A complete profile for an active garage appears in customer search automatically as soon as it is saved. |
 

@@ -57,7 +57,7 @@ export function MechanicProfile({ mechanic }: { mechanic: Mechanic }) {
       </div>
       <div className="form-grid">
         <label>Full name<input name="name" defaultValue={mechanic.name} required /></label>
-        <label>Email<input name="email" type="email" defaultValue={mechanic.email} required /></label>
+        <label>Email (optional)<input name="email" type="email" defaultValue={mechanic.email} /></label>
         <label>Phone<input name="phone" type="tel" defaultValue={mechanic.phone} /></label>
         <label>Specialty<input name="specialty" defaultValue={mechanic.specialty} placeholder="e.g. Brake systems" /></label>
       </div>

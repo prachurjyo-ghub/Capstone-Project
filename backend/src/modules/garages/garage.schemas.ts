@@ -1,5 +1,4 @@
 import { z } from "zod";
-import { managedPasswordSchema } from "../auth/auth.schemas.js";
 
 export const garageAreas = ["Mirpur", "Dhanmondi", "Uttara"] as const;
 export const garageTypes = ["General workshop", "Specialist workshop", "Body shop"] as const;
@@ -7,18 +6,20 @@ export const garageServices = ["Diagnostics", "Brakes", "AC service", "Electrica
 
 const text = (limit: number) => z.string().trim().max(limit);
 const email = text(254).email().transform((value) => value.toLowerCase());
+export const usernameOnlyDomain = "@garage-login.invalid";
+const contactEmail = z.union([email.refine((value) => !value.endsWith(usernameOnlyDomain)), z.literal("")]).optional();
 const username = text(64).min(3).regex(/^[a-zA-Z0-9_.-]+$/).transform((value) => value.toLowerCase());
 const phone = text(24).regex(/^\+?[0-9][0-9 -]{6,20}$/);
 const money = z.number().int().min(0).max(2_000_000_000);
 export const id = z.string().uuid();
-export const credentials = z.object({ name: text(120).min(2), username, email }).strict();
-export const setPassword = z.object({ password: managedPasswordSchema }).strict();
+export const credentials = z.object({ name: text(120).min(2), username, email: contactEmail }).strict();
+export const setPassword = z.object({ password: z.string().regex(/^[0-9]{4,6}$/, "Use 4 to 6 digits") }).strict();
 export const createMechanic = credentials.extend(setPassword.shape);
 export const createGarage = createMechanic.extend({
   username: username.optional(),
   garageName: text(160).min(2), contactPhone: phone, months: z.number().int().min(1).max(120),
   amount: money.nullable().optional(),
-});
+}).refine((value) => Boolean(value.username || value.email), "Enter an owner username or email");
 export const signIn = z.object({
   username: z.union([username, email]), password: z.string().min(1).max(128), role: z.enum(["OWNER", "MECHANIC"]),
 }).strict();
@@ -35,7 +36,7 @@ export const garageProfile = z.object({
 }).strict();
 export const memberEdit = credentials.extend({ active: z.boolean() });
 export const mechanicProfile = z.object({
-  name: text(120).min(2), email, phone: text(24), specialty: text(120),
+  name: text(120).min(2), email: contactEmail, phone: text(24), specialty: text(120),
   photo: z.string().max(700_000).nullable().optional(),
 }).strict();
 export const createJob = z.object({

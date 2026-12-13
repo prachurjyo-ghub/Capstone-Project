@@ -17,7 +17,7 @@ const email = (prefix: string) => `${prefix}-${fixture}@garage.test`;
 const username = (prefix: string) => `${prefix}-${fixture}`;
 const password = "AcceptancePassword123";
 const initialPassword = "091234";
-const newPassword = "12345678";
+const newPassword = "0274";
 const storage = mkdtempSync(join(tmpdir(), "garage-test-"));
 const env = { ...loadEnv(), REQUEST_ATTACHMENT_DIR: join(storage, ".local", "attachments") };
 const app = createApp(env, createLogger());
@@ -60,9 +60,10 @@ afterAll(async () => {
   await prisma.garageEvidence.deleteMany({ where: { job: where } });
   await prisma.garageJob.deleteMany({ where });
   await prisma.garageLedgerEntry.deleteMany({ where });
+  const members = await prisma.garageMembership.findMany({ where, select: { userId: true } });
   await prisma.garageMembership.deleteMany({ where });
   await prisma.garage.deleteMany({ where: { id: { in: garageIds } } });
-  const users = { email: { endsWith: `-${fixture}@garage.test` } };
+  const users = { OR: [{ email: { endsWith: `-${fixture}@garage.test` } }, { id: { in: members.map(({ userId }) => userId) } }] };
   await prisma.auditLog.deleteMany({ where: { actorUser: users } });
   await prisma.customerProfile.deleteMany({ where: { user: users } });
   await prisma.user.deleteMany({ where: users });
@@ -98,6 +99,19 @@ describe("Garage inspection", () => {
       expect(body.data.name).toBe("Acceptance Garage");
       expect(body.data).not.toHaveProperty("contactPhone");
     });
+
+    const shortLogin = username("short-login");
+    const usernameOnly = await post("/garage/mechanics", owner).send({
+      username: shortLogin, name: "Username only", password: "0042",
+    }).expect(201);
+    expect(usernameOnly.body.data.member.email).toBe("");
+    const shortSession = await garageLogin(shortLogin, "0042", "MECHANIC").expect(200);
+    await get("/garage/me", shortSession.body.data.accessToken).expect(200)
+      .expect(({ body }) => expect(body.data.email).toBe(""));
+    await put("/garage/mechanic/profile", shortSession.body.data.accessToken).send({
+      name: "Username only", email: "", phone: "", specialty: "",
+    }).expect(200);
+    await garageLogin(shortLogin, "0042", "MECHANIC").expect(200);
 
     const created = await post("/garage/mechanics", owner).send({
       email: email("mechanic"), username: username("mechanic"), name: "Garage Mechanic", password: initialPassword,
@@ -171,7 +185,8 @@ describe("Garage inspection", () => {
     const mechanicReset = `/admin/garages/${garage.garageId}/members/${mechanicId}/reset-password`;
     await post(ownerReset, client).send({ password: newPassword }).expect(403);
     await post(mechanicReset, owner).send({ password: newPassword }).expect(403);
-    await post(ownerReset, admin).send({ password: "12345" }).expect(400);
+    await post(ownerReset, admin).send({ password: "123" }).expect(400);
+    await post(ownerReset, admin).send({ password: "1234567" }).expect(400);
     await post(ownerReset, admin).send({ password: newPassword }).expect(200);
     await get("/garage/workspace", owner).expect(401);
     await garageLogin(email("owner"), initialPassword, "OWNER").expect(401);

@@ -50,9 +50,17 @@ const active = () => ({ terminatedAt: null, endsAt: { gt: new Date() } });
 const evidenceView = (file: { id: string; name: string; mimeType: string; size: number }) =>
   ({ id: file.id, name: file.name, kind: file.mimeType === "video/mp4" ? "clip" : "photo", size: file.size });
 
+const contactEmail = (email: string) => email.endsWith(schema.usernameOnlyDomain) ? "" : email;
+const usernameOnlyEmail = () => randomUUID() + schema.usernameOnlyDomain;
+
+function updateContactEmail(current: string, input?: string) {
+  if (input !== "") return input;
+  return contactEmail(current) ? usernameOnlyEmail() : current;
+}
+
 function mechanicView(member: Member) {
   return {
-    id: member.id, name: member.user.fullName, email: member.user.email, username: member.username,
+    id: member.id, name: member.user.fullName, email: contactEmail(member.user.email), username: member.username,
     role: member.role, active: member.active, phone: member.phone, specialty: member.specialty, photo: member.photo,
   };
 }
@@ -89,12 +97,12 @@ function validatePhoto(value: string | null | undefined) {
 }
 
 async function createMember(
-  tx: Prisma.TransactionClient, garageId: string, input: { name: string; email: string; username: string },
+  tx: Prisma.TransactionClient, garageId: string, input: { name: string; email?: string; username: string },
   role: "OWNER" | "MECHANIC", passwordHash: string,
 ) {
   return tx.garageMembership.create({
     data: { garage: { connect: { id: garageId } }, role, username: input.username, user: { create: {
-      fullName: input.name, email: input.email, passwordHash, role: UserRole.GARAGE_USER,
+      fullName: input.name, email: input.email || usernameOnlyEmail(), passwordHash, role: UserRole.GARAGE_USER,
       accountStatus: AccountStatus.ACTIVE,
     } } },
     include: identityFields,
@@ -181,11 +189,14 @@ export function createGarageRoutes(database: PrismaClient, env: Env, auth: AuthS
       orderBy: { createdAt: "desc" }, take: 100,
       include: { members: { select: { id: true, role: true, username: true, user: { select: { email: true, fullName: true } } }, orderBy: { username: "asc" } } },
     });
-    successful(res, req, garages.map(({ id, name, contactPhone, endsAt, terminatedAt, amount, published, members }) => ({
-      id, name, contactPhone, endsAt, amount, published, owner: members.find((member) => member.role === "OWNER"),
-      mechanics: members.filter((member) => member.role === "MECHANIC"),
+    successful(res, req, garages.map(({ id, name, contactPhone, endsAt, terminatedAt, amount, published, members }) => {
+      const accounts = members.map((member) => ({ ...member, user: { ...member.user, email: contactEmail(member.user.email) } }));
+      return {
+      id, name, contactPhone, endsAt, amount, published, owner: accounts.find((member) => member.role === "OWNER"),
+      mechanics: accounts.filter((member) => member.role === "MECHANIC"),
       status: terminatedAt ? "Terminated" : endsAt <= new Date() ? "Expired" : "Active",
-    })));
+      };
+    }));
   });
   router.post("/admin/garages", authenticate, manager, async (req, res) => {
     const input = schema.createGarage.parse(req.body);
@@ -235,7 +246,7 @@ export function createGarageRoutes(database: PrismaClient, env: Env, auth: AuthS
       where: input.username.includes("@") ? { user: { email: input.username } } : { username: input.username },
       include: { garage: true, user: { select: { email: true } } },
     });
-    if (!member || member.role !== input.role || !member.active || member.garage.terminatedAt || member.garage.endsAt <= new Date()) {
+    if (!member || input.username.endsWith(schema.usernameOnlyDomain) || member.role !== input.role || !member.active || member.garage.terminatedAt || member.garage.endsAt <= new Date()) {
       await verifyPassword(undefined, input.password);
       fail("Invalid credentials or inactive garage access", "INVALID_CREDENTIALS", 401);
     }
@@ -299,9 +310,9 @@ export function createGarageRoutes(database: PrismaClient, env: Env, auth: AuthS
     const id = schema.id.parse(req.params.memberId);
     const input = schema.memberEdit.parse(req.body);
     await checkUnique(database.$transaction(async (tx) => {
-      const member = await tx.garageMembership.findFirst({ where: { id, garageId: owner.garageId, role: "MECHANIC" } }) ?? missing();
+      const member = await tx.garageMembership.findFirst({ where: { id, garageId: owner.garageId, role: "MECHANIC" }, include: identityFields }) ?? missing();
       await tx.garageMembership.update({ where: { id }, data: { username: input.username, active: input.active,
-        user: { update: { email: input.email, fullName: input.name } } } });
+        user: { update: { email: updateContactEmail(member.user.email, input.email), fullName: input.name } } } });
       if (!input.active) await tx.refreshSession.updateMany({ where: { userId: member.userId, revokedAt: null }, data: { revokedAt: new Date() } });
     }));
     successful(res, req, { updated: true });
@@ -312,7 +323,7 @@ export function createGarageRoutes(database: PrismaClient, env: Env, auth: AuthS
     const value = schema.mechanicProfile.parse(req.body);
     await checkUnique(database.garageMembership.update({ where: { id: member.id }, data: {
       specialty: value.specialty, phone: value.phone, photo: validatePhoto(value.photo),
-      user: { update: { fullName: value.name, email: value.email } },
+      user: { update: { fullName: value.name, email: updateContactEmail(member.user.email, value.email) } },
     } }));
     successful(res, req, { updated: true });
   });
