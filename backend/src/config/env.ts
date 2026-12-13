@@ -7,6 +7,7 @@ const envSchema = z
   .object({
     NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
     PORT: z.coerce.number().int().positive().default(4000),
+    API_BIND_HOST: z.string().trim().min(1).default("127.0.0.1"),
     TRUST_PROXY_HOPS: z.coerce.number().int().min(0).max(3).default(0),
     API_PREFIX: z
       .string()
@@ -60,6 +61,11 @@ const envSchema = z
     PASSWORD_RESET_URL_BASE: z.string().url(),
     RECOVERY_OUTBOX_DIR: z.string().min(1).default(".local/recovery-outbox"),
     REQUEST_ATTACHMENT_DIR: z.string().min(1).default(".local/request-attachments"),
+    AI_ENABLED: z.stringbool().default(false),
+    AI_DEV_MOCK: z.stringbool().default(false),
+    GEMINI_API_KEY: z.string().trim().optional(),
+    GEMINI_MODEL: z.string().trim().optional()
+      .transform((value) => value || "gemini-3.5-flash-lite").pipe(z.string().regex(/^[a-z0-9.-]+$/)),
     AI_INSPECTION_ENABLED: z.enum(["true", "false"]).default("false").transform((value) => value === "true"),
     AI_SERVICE_URL: z.string().url().default("http://127.0.0.1:8001"),
     AI_SERVICE_TIMEOUT_MS: z.coerce.number().int().min(1000).max(180000).default(120000),

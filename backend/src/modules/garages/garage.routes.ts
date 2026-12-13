@@ -16,6 +16,7 @@ import { hashPassword, verifyPassword } from "../auth/password.js";
 import { validateRequestImage } from "../requests/image-validation.js";
 import { addCalendarMonths } from "../subscriptions/subscription.service.js";
 import * as schema from "./garage.schemas.js";
+import { createGarageAssistantRouter } from "./assistant/assistant.routes.js";
 import { aiReportFindings, aiSummary, associateParts, inferenceResult, inspectInput, parseAiInspection, reviewInput, type AiImage } from "./ai-inspection.js";
 
 const working = ["ASSIGNED", "DRAFT"];
@@ -112,6 +113,7 @@ async function checkUnique<T>(operation: Promise<T>) {
 
 export function createGarageRoutes(database: PrismaClient, env: Env, auth: AuthService) {
   const router = Router();
+  router.use("/garage/assistant", createGarageAssistantRouter(database, env));
   const authenticate = createAuthenticateMiddleware(database, env);
   const manager = requireRoles(database, UserRole.ADMIN, UserRole.SUPER_ADMIN);
   const customer = requireRoles(database, UserRole.CUSTOMER);
@@ -252,7 +254,8 @@ export function createGarageRoutes(database: PrismaClient, env: Env, auth: AuthS
     const [profile, jobs, mechanics, finance] = await Promise.all([
       database.garage.findUniqueOrThrow({ where: { id: member.garageId }, select: publicFields }),
       database.garageJob.findMany({
-        where: { garageId: member.garageId, ...(owner ? {} : { mechanicId: member.id }) },
+        where: { garageId: member.garageId, ...(owner ? {} : { mechanicId: member.id }),
+          OR: [{ assistant: null }, { assistant: { demoKey: null } }] },
         include: jobRelations, orderBy: { createdAt: "desc" },
       }),
       owner ? database.garageMembership.findMany({ where: { garageId: member.garageId, role: "MECHANIC" }, include: identityFields }) : Promise.resolve([member]),

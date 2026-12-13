@@ -2,13 +2,13 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { FiLogOut, FiBriefcase, FiClipboard, FiCreditCard, FiGrid, FiTool, FiUser, FiUsers } from "react-icons/fi";
+import { FiActivity, FiLogOut, FiBriefcase, FiClipboard, FiCreditCard, FiGrid, FiTool, FiUser, FiUsers } from "react-icons/fi";
 import type { IconType } from "react-icons";
 import { logout, useWorkspaceError, type JobStatus } from "./workspace-state";
 import { ThemeToggle } from "./theme-toggle";
 
 export type OwnerTab = "Dashboard" | "Jobs" | "Mechanics" | "Finance" | "Garage Profile";
-export type MechanicTab = "Dashboard" | "My Jobs" | "Profile";
+export type MechanicTab = "Dashboard" | "My Jobs" | "AI Mechanic Assistant" | "Profile";
 type NavItem<T> = { label: T; shortLabel?: string; icon: IconType };
 
 export const ownerTabs: readonly NavItem<OwnerTab>[] = [
@@ -21,6 +21,7 @@ export const ownerTabs: readonly NavItem<OwnerTab>[] = [
 export const mechanicTabs: readonly NavItem<MechanicTab>[] = [
   { label: "Dashboard", icon: FiGrid },
   { label: "My Jobs", icon: FiClipboard },
+  { label: "AI Mechanic Assistant", shortLabel: "AI Assistant", icon: FiActivity },
   { label: "Profile", icon: FiUser },
 ];
 

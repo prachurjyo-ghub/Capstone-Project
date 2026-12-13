@@ -90,6 +90,8 @@ In **New Job**, enter an existing customer's account email to link the report to
 
 Inspection media is stored privately in `backend/.local/request-attachments-garage-evidence` by default. Assigned mechanics can run real damage, parts, and tyre inference on job photos, review the findings, and submit a report. Customers can download specific files after the owner shares them in response to a request. Keep this directory with the local database if you need to restore reports with their original evidence. See [Garage inspection workflow](docs/garage-inspection.md) and [AI vehicle inspection](docs/AI_VEHICLE_INSPECTION.md).
 
+The mechanic portal also includes the [AI Mechanic Assistant](docs/AI_MECHANIC_ASSISTANT.md) for parts photos, video frames, repair evidence and diagnostic checklists. Gemini configuration goes in `backend/.env`.
+
 ## Verify and stop
 
 Run `npm run build` and `npm run typecheck` in the API and each portal. Check customer and garage sign-in, a walk-in inspection upload, model inference, mechanic review, owner sharing, and customer report access. From `aiservice`, run `PYTHONPATH=src .venv/bin/python -m unittest discover -s tests -v` and `PYTHONPATH=src .venv/bin/python scripts/smoke_test.py`.

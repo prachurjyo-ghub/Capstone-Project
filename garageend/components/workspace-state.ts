@@ -207,3 +207,18 @@ export function saveFinanceEntry(entry: Omit<FinanceEntry, "id">, id?: string) {
 export function removeFinanceEntry(id: string) {
   return mutate("/garage/ledger/" + encodeURIComponent(id), { method: "DELETE" });
 }
+
+export function assistantRequest<T>(path: string, method = "GET", value?: unknown) {
+  return api<T>("/garage/assistant" + path, value === undefined ? { method } : json(method, value));
+}
+
+export function assistantUpload<T>(path: string, file: File) {
+  return api<T>("/garage/assistant" + path, { method: "POST", body: file,
+    headers: { "Content-Type": file.type, "x-evidence-name": encodeURIComponent(file.name) } });
+}
+
+export async function assistantMediaUrl(sessionId: string, mediaId: string) {
+  const response = await request(`/garage/assistant/sessions/${sessionId}/media/${mediaId}`);
+  if (!response.ok) await responseData(response);
+  return URL.createObjectURL(await response.blob());
+}

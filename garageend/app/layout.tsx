@@ -9,6 +9,7 @@ import "@fontsource/manrope/latin-800.css";
 import { initializeGarageTheme } from "../components/theme-preference";
 import "./garage.css";
 import "./garage-dark.css";
+import "./garage-assistant.css";
 
 export const metadata: Metadata = {
   title: {

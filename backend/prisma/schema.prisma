@@ -2665,6 +2665,7 @@ model GarageJob {
   mechanic          GarageMembership? @relation(fields: [mechanicId], references: [id], onDelete: Restrict)
   evidence          GarageEvidence[]
   share             GarageShare?
+  assistant         GarageAssistantSession?
 
   @@index([garageId, createdAt])
   @@index([mechanicId, status])
@@ -2708,4 +2709,103 @@ model GarageLedgerEntry {
 
   @@index([garageId, date])
   @@map("garage_ledger_entries")
+}
+
+enum GarageAssistantMediaStage {
+  PART
+  VIDEO
+  BEFORE
+  REPLACEMENT
+  AFTER
+}
+
+enum GarageAssistantAnalysisKind {
+  PARTS
+  REPAIR
+  DIAGNOSTIC
+}
+
+enum GarageAssistantAnalysisStatus {
+  PROCESSING
+  COMPLETED
+  FAILED
+}
+
+model GarageAssistantSession {
+  id          String                    @id @default(uuid()) @db.Uuid
+  jobId       String                    @unique @db.Uuid
+  details     Json                      @default("{}")
+  demoKey     String?
+  checks      Json                      @default("[]")
+  version     Int                       @default(0)
+  completedAt DateTime?
+  createdAt   DateTime                  @default(now())
+  updatedAt   DateTime                  @updatedAt
+  job         GarageJob                 @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  repairs     GarageAssistantRepair[]
+  media       GarageAssistantMedia[]
+  analyses    GarageAssistantAnalysis[]
+
+  @@map("garage_assistant_sessions")
+}
+
+model GarageAssistantRepair {
+  id          String                 @id @default(uuid()) @db.Uuid
+  sessionId   String                 @db.Uuid
+  part        String
+  reason      String
+  notes       String
+  confirmedAt DateTime?
+  confirmedBy String?                @db.Uuid
+  createdAt   DateTime               @default(now())
+  session     GarageAssistantSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  media       GarageAssistantMedia[]
+
+  @@index([sessionId])
+  @@map("garage_assistant_repairs")
+}
+
+model GarageAssistantMedia {
+  id           String                    @id @default(uuid()) @db.Uuid
+  sessionId    String                    @db.Uuid
+  repairId     String?                   @db.Uuid
+  stage        GarageAssistantMediaStage
+  name         String
+  mimeType     String
+  size         Int
+  digest       String
+  sourceId     String?                   @db.Uuid
+  frameSeconds Float?
+  capturedAt   DateTime?
+  createdAt    DateTime                  @default(now())
+  session      GarageAssistantSession    @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  repair       GarageAssistantRepair?    @relation(fields: [repairId], references: [id], onDelete: Cascade)
+
+  @@index([sessionId, stage])
+  @@index([repairId])
+  @@map("garage_assistant_media")
+}
+
+model GarageAssistantAnalysis {
+  id          String                        @id @default(uuid()) @db.Uuid
+  sessionId   String                        @db.Uuid
+  actorId     String                        @db.Uuid
+  kind        GarageAssistantAnalysisKind
+  repairId    String?                       @db.Uuid
+  digest      String
+  mediaIds    String[]                      @db.Uuid
+  model       String
+  mock        Boolean                       @default(false)
+  status      GarageAssistantAnalysisStatus
+  result      Json?
+  errorCode   String?
+  attempt     Int                           @default(1)
+  requestedAt DateTime                      @default(now())
+  completedAt DateTime?
+  session     GarageAssistantSession        @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@unique([sessionId, digest])
+  @@index([actorId, requestedAt])
+  @@index([requestedAt])
+  @@map("garage_assistant_analyses")
 }

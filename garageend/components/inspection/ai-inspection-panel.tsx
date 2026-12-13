@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { FiCheck, FiCpu, FiEye, FiEyeOff, FiPlay, FiPrinter, FiX } from "react-icons/fi";
 import { aiModels, evidenceObjectUrl, inspectEvidence, reviewAiFinding, type AiModel, type Job } from "../workspace-state";
 
@@ -26,7 +26,7 @@ export function AiInspectionPanel({ job, editable }: { job: Job; editable: boole
   const [correctedLabel, setCorrectedLabel] = useState("");
   const selectedFile = photos.find((file) => file.id === fileId) ?? photos[0];
   const selectedId = selectedFile?.id ?? "";
-  const selectedImage = useMemo(() => job.aiInspection?.images.find((image) => image.fileId === selectedId && image.result.model === model), [job.aiInspection, selectedId, model]);
+  const selectedImage = job.aiInspection?.images.find((image) => image.fileId === selectedId && image.result.model === model);
 
   useEffect(() => {
     let active = true;

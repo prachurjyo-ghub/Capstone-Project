@@ -14,7 +14,7 @@ async function bootstrap(): Promise<void> {
   await initializeAuthRateLimitStore(env);
   const app = createApp(env, logger);
 
-  const server: Server = app.listen(env.PORT, "127.0.0.1", () => {
+  const server: Server = app.listen(env.PORT, env.API_BIND_HOST, () => {
     logger.info(
       {
         port: env.PORT,

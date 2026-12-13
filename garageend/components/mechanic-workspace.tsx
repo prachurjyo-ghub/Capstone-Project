@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import { FiArrowRight, FiCamera, FiCheck, FiClipboard, FiClock, FiImage, FiPlus, FiTool, FiVideo, FiX } from "react-icons/fi";
 import { deleteEvidence, downloadEvidence, jobAction, uploadEvidence, useGarageWorkspace, type Evidence, type Finding, type Job, type Report } from "./workspace-state";
+import { MechanicAssistant } from "./assistant/mechanic-assistant";
 import { MechanicProfile } from "./mechanic-profile";
 import { AiInspectionPanel } from "./inspection/ai-inspection-panel";
 import { mechanicTabs, Status, Workspace, type MechanicTab } from "./workspace";
@@ -243,6 +244,8 @@ export function MechanicWorkspace() {
           </section>
         </>
       )}
+
+      {tab === "AI Mechanic Assistant" && <MechanicAssistant jobs={myJobs} />}
 
       {tab === "Profile" && (
         <>
