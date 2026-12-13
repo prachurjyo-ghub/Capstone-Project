@@ -44,7 +44,6 @@ export function createAuthenticateMiddleware(database: PrismaClient, env: Env) {
               email: true,
               role: true,
               accountStatus: true,
-              mustChangePassword: true,
             },
           },
         },
@@ -80,7 +79,6 @@ export function createAuthenticateMiddleware(database: PrismaClient, env: Env) {
         accountStatus: session.user.accountStatus,
         sessionId: session.id,
         sessionFamilyId: session.familyId,
-        mustChangePassword: session.user.mustChangePassword,
       };
       next();
     } catch (error) {
@@ -176,13 +174,6 @@ export function requireActiveSupplierAccess(database: PrismaClient) {
         );
       }
 
-      if (req.auth.mustChangePassword) {
-        throw new AppError("Password change is required before supplier operations", {
-          code: "PASSWORD_CHANGE_REQUIRED",
-          statusCode: 403,
-        });
-      }
-
       const entitlement = await hasCurrentSupplierEntitlement(
         database,
         membership.businessId,
@@ -227,12 +218,6 @@ export function requireSupplierMembership(database: PrismaClient) {
   ): Promise<void> {
     if (!req.auth) return next(authError());
     try {
-      if (req.auth.mustChangePassword) {
-        throw new AppError("Password change is required before supplier access", {
-          code: "PASSWORD_CHANGE_REQUIRED",
-          statusCode: 403,
-        });
-      }
       const requestedBusinessId = req.header("x-business-id");
       const memberships = await database.supplierUser.findMany({
         where: {

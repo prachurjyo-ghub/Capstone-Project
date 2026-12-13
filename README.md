@@ -84,13 +84,15 @@ The migrations initialize the schema. Create demonstration data through the appl
 
 ### Garage inspection
 
-Admin creates the garage and owner under **Garages**. Share the temporary password privately. The owner signs in to `garageend`, changes the password, completes the public profile and creates mechanic accounts. Customers use **Garages** to search and **Garage Reports** on their account dashboard for reports shared with them. The owner must enter an existing customer's account email when creating a job.
+Admin creates the garage and owner under **Garages**. The owner signs in with their email and assigned password, then creates mechanic accounts in the garage workspace. Use 6 to 8 digits for these passwords and share them privately. Garage users and suppliers contact PartsArc Operations for resets. Admin can set a replacement password from the member's row.
 
-Inspection media is stored privately in `backend/.local/request-attachments-garage-evidence` by default. Assigned mechanics can run real damage, parts, and tyre inference on consented photos, review the findings, and submit a report. Customers can download specific files after the owner shares them in response to a request. Keep this directory with the local database if you need to restore reports with their original evidence. See [Garage inspection workflow](docs/garage-inspection.md) and [AI vehicle inspection](docs/AI_VEHICLE_INSPECTION.md).
+In **New Job**, enter an existing customer's account email to link the report to **Garage Reports**, or leave it blank for a walk-in. The owner can assign an active mechanic during intake or later. Walk-in reports are available from the garage owner.
+
+Inspection media is stored privately in `backend/.local/request-attachments-garage-evidence` by default. Assigned mechanics can run real damage, parts, and tyre inference on job photos, review the findings, and submit a report. Customers can download specific files after the owner shares them in response to a request. Keep this directory with the local database if you need to restore reports with their original evidence. See [Garage inspection workflow](docs/garage-inspection.md) and [AI vehicle inspection](docs/AI_VEHICLE_INSPECTION.md).
 
 ## Verify and stop
 
-Run `npm run build` and `npm run typecheck` in the API and each portal. Check customer and garage sign-in, a consented inspection upload, model inference, mechanic review, owner sharing, and customer report access. From `aiservice`, run `PYTHONPATH=src .venv/bin/python -m unittest discover -s tests -v` and `PYTHONPATH=src .venv/bin/python scripts/smoke_test.py`.
+Run `npm run build` and `npm run typecheck` in the API and each portal. Check customer and garage sign-in, a walk-in inspection upload, model inference, mechanic review, owner sharing, and customer report access. From `aiservice`, run `PYTHONPATH=src .venv/bin/python -m unittest discover -s tests -v` and `PYTHONPATH=src .venv/bin/python scripts/smoke_test.py`.
 
 For API integration tests, create and migrate a separate empty test database. For the default Compose configuration, run the following from the repository root, then enter `backend`:
 

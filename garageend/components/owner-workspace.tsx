@@ -1,15 +1,15 @@
 "use client";
 
 import { useRef, useState, type FormEvent } from "react";
-import { FiArrowRight, FiCheck, FiClipboard, FiClock, FiEdit2, FiKey, FiPlus, FiTool, FiUser, FiX } from "react-icons/fi";
-import { createMechanic, garageServices, jobAction, resetMechanic, saveJob, saveMechanic, saveProfile, useGarageWorkspace, type Job, type Mechanic } from "./workspace-state";
+import { FiArrowRight, FiCheck, FiClipboard, FiClock, FiEdit2, FiPlus, FiTool, FiUser, FiX } from "react-icons/fi";
+import { createMechanic, garageServices, jobAction, saveJob, saveMechanic, saveProfile, useGarageWorkspace, type Job, type Mechanic } from "./workspace-state";
 import { FinanceTotals, FinanceView } from "./finance";
 import { JobHandover } from "./job-handover";
 import { GarageSelect } from "./ui/select";
 import { ownerTabs, Status, Workspace, type OwnerTab } from "./workspace";
 
 type Filter = "All jobs" | "Needs assignment" | "In progress" | "Ready for review" | "Closed";
-type Modal = "job" | "mechanic" | "reset";
+type Modal = "job" | "mechanic";
 const filters: Filter[] = ["All jobs", "Needs assignment", "In progress", "Ready for review", "Closed"];
 
 function matchesFilter(job: Job, filter: Filter) {
@@ -37,6 +37,7 @@ function JobDetail({ job, mechanics }: { job: Job; mechanics: Mechanic[] }) {
       <h3>{job.vehicle}</h3>
       <p className="muted">{job.registration || job.service}</p>
       <dl className="detail-fields">
+        <div><dt>Customer</dt><dd>{job.customer ?? "Walk-in"}</dd></div>
         <div><dt>Service</dt><dd>{job.service}</dd></div>
         <div><dt>Mechanic</dt><dd>{mechanics.find((mechanic) => mechanic.id === job.mechanicId)?.name ?? "Unassigned"}</dd></div>
       </dl>
@@ -108,8 +109,9 @@ export function OwnerWorkspace() {
   const [selectedId, setSelectedId] = useState("");
   const [modal, setModal] = useState<Modal>("job");
   const [formError, setFormError] = useState("");
+  const [formVersion, setFormVersion] = useState(0);
+  const [saving, setSaving] = useState(false);
   const [editing, setEditing] = useState<Mechanic | null>(null);
-  const [resetCode, setResetCode] = useState("");
   const dialog = useRef<HTMLDialogElement>(null);
   const visibleJobs = jobs.filter((job) => matchesFilter(job, filter));
   const selectedJob = jobs.find((job) => job.id === selectedId) ?? visibleJobs[0];
@@ -124,55 +126,49 @@ export function OwnerWorkspace() {
   function openModal(nextModal: Modal, mechanic: Mechanic | null = null) {
     setModal(nextModal);
     setEditing(mechanic);
-    setResetCode("");
     setFormError("");
+    setFormVersion((version) => version + 1);
     dialog.current?.showModal();
   }
 
   async function create(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const form = event.currentTarget;
-    const data = new FormData(form);
+    if (saving) return;
+    const data = new FormData(event.currentTarget);
     const field = (name: string) => String(data.get(name) ?? "").trim();
 
-    if (modal === "mechanic") {
-      const username = field("username").toLowerCase();
-      if (!/^[a-z0-9_.-]+$/.test(username)) {
-        setFormError("Use letters, numbers, dots, underscores or hyphens for the username.");
-        return;
-      }
-      if (mechanics.some((mechanic) => mechanic.username === username && mechanic.id !== editing?.id)) {
-        setFormError("This username is already used in your garage.");
-        return;
-      }
-      if (!field("name")) {
-        setFormError("Enter the mechanic’s full name.");
-        return;
-      }
-      const input = { name: field("name"), username, email: field("email") };
-      if (editing) {
-        if (!await saveMechanic(input, editing)) return;
+    setSaving(true);
+    setFormError("");
+    try {
+      if (modal === "mechanic") {
+        const username = field("username").toLowerCase();
+        if (!/^[a-z0-9_.-]+$/.test(username)) {
+          setFormError("Use letters, numbers, dots, underscores or hyphens for the username.");
+          return;
+        }
+        if (mechanics.some((mechanic) => mechanic.username === username && mechanic.id !== editing?.id)) {
+          setFormError("This username is already used in your garage.");
+          return;
+        }
+        const input = { name: field("name"), username, email: field("email") };
+        const result = editing
+          ? await saveMechanic(input, editing)
+          : await createMechanic({ ...input, password: field("password") });
+        if (!result) return;
       } else {
-        const created = await createMechanic(input);
+        const mechanicId = field("mechanic");
+        const created = await saveJob({
+          vehicle: field("vehicle"), registration: field("registration"), service: field("service"),
+          customer: field("customer") || undefined, concern: field("concern"),
+          mechanicId: mechanicId === "later" ? undefined : mechanicId || undefined,
+        });
         if (!created) return;
-        setEditing(created.result.member);
-        setModal("reset");
-        setResetCode(created.result.temporaryPassword);
-        return;
+        openJob(created.result);
       }
-    } else {
-      const created = await saveJob({
-        vehicle: field("vehicle"), registration: field("registration"), service: field("service"),
-        customer: field("customer"), concern: field("concern"), consent: data.has("consent"),
-      });
-      if (!created) return;
-      const id = created.result.id;
-      setFilter("All jobs");
-      setSelectedId(id);
+      dialog.current?.close();
+    } finally {
+      setSaving(false);
     }
-
-    form.reset();
-    dialog.current?.close();
   }
 
   const metrics = [
@@ -261,10 +257,9 @@ export function OwnerWorkspace() {
           {mechanics.map((mechanic) => (
             <div className="team-row" key={mechanic.id}>
               <span className="avatar"><FiUser aria-hidden="true" /></span>
-              <div><strong>{mechanic.name}</strong><p className="muted">@{mechanic.username} · {mechanic.active ? "Active" : "Inactive"}</p></div>
+              <div><strong>{mechanic.name}</strong><p className="muted">{mechanic.email} · {mechanic.active ? "Active" : "Inactive"}</p></div>
               <div className="team-actions">
                 <button className="button secondary" type="button" onClick={() => openModal("mechanic", mechanic)}><FiEdit2 aria-hidden="true" /> Edit</button>
-                <button className="button secondary" type="button" onClick={() => openModal("reset", mechanic)}><FiKey aria-hidden="true" /> Reset access</button>
                 <button className="button secondary" type="button" onClick={() => saveMechanic(mechanic, { id: mechanic.id, active: !mechanic.active })}>{mechanic.active ? "Deactivate" : "Activate"}</button>
               </div>
             </div>
@@ -274,40 +269,30 @@ export function OwnerWorkspace() {
 
       {tab === "Garage Profile" && <ProfileForm />}
 
-      <dialog className="workspace-dialog" ref={dialog} aria-labelledby="create-title" onClose={() => setResetCode("")}>
-        <div className="dialog-heading"><h2 id="create-title">{modal === "job" ? "New job" : modal === "reset" ? "Reset mechanic access" : editing ? "Edit mechanic" : "Add mechanic"}</h2><button className="icon-button" type="button" aria-label="Close form" onClick={() => dialog.current?.close()}><FiX /></button></div>
-        {modal === "reset" ? (
-          <div className="stack-form">
-            <p>Generate a temporary code for <strong>{editing?.name}</strong> (@{editing?.username}).</p>
-            <p className="muted">Share the temporary password privately. The mechanic will need to change it at sign-in.</p>
-            {resetCode ? <div className="temporary-code" role="status"><span>Temporary password</span><strong>{resetCode}</strong></div>
-              : <button type="button" className="button primary" onClick={async () => {
-                if (!editing) return;
-                const reset = await resetMechanic(editing.id);
-                if (reset) setResetCode(reset.result.temporaryPassword);
-              }}>Reset password</button>}
-          </div>
-        ) : <form className="stack-form" onSubmit={create} key={`${modal}-${editing?.id ?? "new"}`}>
+      <dialog className="workspace-dialog" ref={dialog} aria-labelledby="create-title">
+        <div className="dialog-heading"><h2 id="create-title">{modal === "job" ? "New job" : editing ? "Edit mechanic" : "Add mechanic"}</h2><button className="icon-button" type="button" aria-label="Close form" onClick={() => dialog.current?.close()}><FiX /></button></div>
+        <form className="stack-form" onSubmit={create} key={formVersion}>
           {modal === "job" ? (
             <>
               <label>Vehicle<input name="vehicle" placeholder="e.g. Toyota Axio" required /></label>
               <label>Registration number<input name="registration" /></label>
-              <label>Customer account email<input name="customer" type="email" placeholder="customer@example.test" required /></label>
+              <label>Customer account email <small className="muted">Leave blank for a walk-in</small><input name="customer" type="email" /></label>
               <div className="field-label"><span>Service</span><GarageSelect label="Service" name="service" defaultValue={garageServices[0]} options={garageServices} required /></div>
               <label>Customer concern<textarea name="concern" rows={2} /></label>
-              <label className="check-row"><input type="checkbox" name="consent" /> Customer agreed to photo and video evidence</label>
+              <div className="field-label"><span>Mechanic</span><GarageSelect label="Mechanic" name="mechanic" defaultValue="later"
+                options={[{ value: "later", label: "Assign later" }, ...mechanics.filter((mechanic) => mechanic.active).map((mechanic) => ({ value: mechanic.id, label: mechanic.name }))]} /></div>
             </>
           ) : (
             <>
               <label>Full name<input name="name" required defaultValue={editing?.name} /></label>
               <label>Username<input name="username" required defaultValue={editing?.username} /></label>
               <label>Email<input name="email" type="email" required defaultValue={editing?.email} /></label>
-              <p className="muted">New mechanics receive a temporary password.</p>
+              {!editing && <label>Password <small className="muted">6 to 8 digits</small><input name="password" type="password" autoComplete="new-password" inputMode="numeric" pattern="[0-9]{6,8}" maxLength={8} required /></label>}
             </>
           )}
           {formError && <p className="form-error" role="alert">{formError}</p>}
-          <button className="button primary full" type="submit">{modal === "job" ? "Create job" : editing ? "Save mechanic" : "Add mechanic"}</button>
-        </form>}
+          <button className="button primary full" type="submit" disabled={saving}>{modal === "job" ? "Create job" : editing ? "Save mechanic" : "Add mechanic"}</button>
+        </form>
       </dialog>
     </Workspace>
   );

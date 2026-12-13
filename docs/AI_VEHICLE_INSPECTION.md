@@ -2,7 +2,7 @@
 
 ## Feature overview
 
-An assigned garage mechanic uploads a consented vehicle photo to an existing garage job, chooses a camera angle and model, and starts genuine CPU-based inference. The garage backend forwards the privately stored image to the FastAPI service, saves the detections and segmentation geometry in PostgreSQL, and builds an initial rule-based report. The mechanic confirms, rejects, or corrects detections and can edit the report before submitting it for owner review. The owner may share only a reviewed report with the linked customer. The customer portal shows the resulting report and selected evidence. Browser printing provides **Save as PDF**.
+An assigned garage mechanic uploads a vehicle photo to an existing garage job, chooses a camera angle and model, and starts genuine CPU-based inference. The garage backend forwards the privately stored image to the FastAPI service, saves the detections and segmentation geometry in PostgreSQL, and builds an initial rule-based report. The mechanic confirms, rejects, or corrects detections and can edit the report before submitting it for owner review. The owner may share only a reviewed report with the linked customer. The customer portal shows the resulting report and selected evidence. Browser printing provides **Save as PDF**.
 
 The workflow is for visible-condition evidence. A model confidence score is detection confidence, not damage severity. An image-only result does not certify mechanical condition or road safety.
 
@@ -38,7 +38,7 @@ sequenceDiagram
 
 ## Integrated architecture
 
-The existing `garageend` Next.js app supplies the owner and mechanic workspace. `backend` remains the only application API and continues to enforce garage membership, job assignment, evidence consent, customer linkage, and share visibility. `aiservice` has no customer accounts or database access. The backend forwards an image only after checking that the authenticated mechanic is assigned to the job and the file belongs to that job. It uses a configurable timeout and returns a service error without changing the job if inference fails. FastAPI uses ONNX Runtime CPU, OpenCV image handling, model metadata class names, Ultralytics-style letterboxing and class-wise NMS. Detection boxes and polygon masks are scaled to original image pixels. Repeated requests reuse each loaded model session.
+The existing `garageend` Next.js app supplies the owner and mechanic workspace. `backend` remains the only application API and continues to enforce garage membership, job assignment, customer linkage, and share visibility. `aiservice` has no customer accounts or database access. The backend forwards an image only after checking that the authenticated mechanic is assigned to the job and the file belongs to that job. It uses a configurable timeout and returns a service error without changing the job if inference fails. FastAPI uses ONNX Runtime CPU, OpenCV image handling, model metadata class names, Ultralytics-style letterboxing and class-wise NMS. Detection boxes and polygon masks are scaled to original image pixels. Repeated requests reuse each loaded model session.
 
 Existing private evidence storage holds the original image. `GarageJob.aiInspection` is an additive JSONB column containing per-image model metadata, original detections, polygons, association (when unambiguous), review decisions, a deterministic summary, and timestamp. Existing `GarageJob.report` remains the editable mechanic report. A report can be shared after all damage/tyre AI findings have been reviewed. The share snapshot contains only confirmed or corrected AI findings; images remain private unless the owner explicitly selects them through the existing evidence-sharing flow.
 
@@ -143,8 +143,8 @@ Express (all under `/api/v1`): `GET /garage/ai/models`; `POST /garage/jobs/:jobI
 
 ## Demo walkthrough
 
-1. In the admin portal, create a garage and owner account. Sign in as owner at `localhost:3003/login`, change the temporary password, create a mechanic, and create a consented job linked to an existing customer account.
-2. Assign the job to the mechanic. Sign in as that mechanic and change the temporary password.
+1. In the admin portal, create a garage and owner account. Sign in as owner at `localhost:3003/login`, create a mechanic, and create a job. Enter a customer account email to test portal sharing, or leave it blank for a walk-in.
+2. Assign the job to the mechanic. Sign in as the assigned mechanic with their password.
 3. Open **My Jobs**, select the job, and upload a JPEG/PNG or select **Load Demo Images** under **Camera Simulation Mode**. These demo images show one attributed vehicle.
 4. In **AI vehicle inspection**, choose the front photo and **Vehicle damage**, then select **Start AI inspection**. Observe actual boxes, masks, classes, confidence, and duration. Run **Vehicle parts** on the same photo. Choose the tyre crop and run **Tyre defects**.
 5. Confirm, reject, or correct each damage/tyre candidate. Check the generated summary and edit the report text if needed. Submit the report. The owner reviews and shares it with the linked customer.

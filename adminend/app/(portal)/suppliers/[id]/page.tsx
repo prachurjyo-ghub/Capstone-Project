@@ -389,13 +389,11 @@ export default function SupplierDetail({
                   trigger={<Button>Create owner</Button>}
                 >
                   <p className="mb-4 text-sm text-muted-foreground">
-                    Recommended for immediate setup. The owner must change the
-                    temporary password at first sign-in.
+                    Share the email and password privately with the owner.
                   </p>
                   <ActionForm
                     endpoint={`/admin/suppliers/${id}/owner-account`}
                     submit="Create owner account"
-                    confirm="Create this owner and require a password change at first sign-in?"
                     resetOnSuccess
                     fields={[
                       { name: "email", label: "Owner email", required: true },
@@ -403,7 +401,10 @@ export default function SupplierDetail({
                       { name: "phone", label: "Phone (E.164)" },
                       {
                         name: "temporaryPassword",
-                        label: "Temporary password",
+                        label: "Password (6 to 8 digits)",
+                        inputMode: "numeric",
+                        pattern: "[0-9]{6,8}",
+                        maxLength: 8,
                         type: "password",
                         required: true,
                       },
@@ -454,9 +455,6 @@ export default function SupplierDetail({
                       <b>{show(member.user?.fullName ?? member.user?.email)}</b>
                       {member.isPrimary && <Status value="OWNER" />}
                       <Status value={show(member.user?.accountStatus)} />
-                      {member.user?.mustChangePassword && (
-                        <Status value="PASSWORD CHANGE REQUIRED" />
-                      )}
                     </div>
                     <p className="mt-1 text-sm text-muted-foreground">
                       {show(member.user?.email)}
@@ -465,7 +463,7 @@ export default function SupplierDetail({
                   </div>
                   <div className="flex flex-wrap gap-2">
                     <FormDialog
-                      title="Reset temporary password"
+                      title="Reset password"
                       trigger={
                         <Button size="sm" variant="secondary">
                           Reset password
@@ -474,19 +472,16 @@ export default function SupplierDetail({
                     >
                       <ActionForm
                         endpoint={`/admin/suppliers/${id}/members/${show(member.id)}/temporary-password`}
-                        submit="Reset temporary password"
+                        submit="Reset password"
                         confirm="Reset this password and sign the member out everywhere?"
                         resetOnSuccess
                         fields={[
                           {
                             name: "temporaryPassword",
-                            label: "New temporary password",
-                            type: "password",
-                            required: true,
-                          },
-                          {
-                            name: "confirmTemporaryPassword",
-                            label: "Confirm temporary password",
+                            label: "New password (6 to 8 digits)",
+                            inputMode: "numeric",
+                            pattern: "[0-9]{6,8}",
+                            maxLength: 8,
                             type: "password",
                             required: true,
                           },
@@ -496,11 +491,6 @@ export default function SupplierDetail({
                             required: true,
                           },
                         ]}
-                        validate={(v) =>
-                          v.temporaryPassword === v.confirmTemporaryPassword
-                            ? null
-                            : "The temporary passwords do not match."
-                        }
                         transform={(v) => ({
                           temporaryPassword: v.temporaryPassword,
                           reason: v.reason,

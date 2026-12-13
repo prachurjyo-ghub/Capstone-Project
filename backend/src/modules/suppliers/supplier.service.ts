@@ -238,7 +238,7 @@ export class SupplierService {
             passwordHash,
             role: UserRole.SUPPLIER_OWNER,
             accountStatus: AccountStatus.ACTIVE,
-            mustChangePassword: true,
+            mustChangePassword: false,
           },
           select: {
             id: true,
@@ -270,7 +270,7 @@ export class SupplierService {
           entityType: "SUPPLIER_BUSINESS",
           entityId: businessId,
           requestId,
-          metadata: { ownerUserId: owner.id, requiresCredentialChange: true },
+          metadata: { ownerUserId: owner.id },
         });
         return owner;
       });
@@ -379,7 +379,7 @@ export class SupplierService {
         where: { id: membership.userId },
         data: {
           passwordHash,
-          mustChangePassword: true,
+          mustChangePassword: false,
           passwordChangedAt: now,
         },
         select: {

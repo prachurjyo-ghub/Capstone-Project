@@ -2,13 +2,11 @@
 
 ## Access policy
 
-Supplier operations require all of the following on every request: an `ACTIVE` user, a changed
-temporary password, an active membership for the selected `X-Business-Id`, an `ACTIVE` business,
+Supplier operations require all of the following on every request: an `ACTIVE` user, an active membership for the selected `X-Business-Id`, an `ACTIVE` business,
 and either a current subscription period or its finite migration grace period. The entitlement
 interval is half-open: `startsAt <= now < endsAt`; access is denied at the exact `endsAt` instant.
 Login and refresh require at least one eligible membership, while each operational request checks
-the selected business again. Billing history, password setup/recovery and logout remain available
-without operational entitlement. One expired or suspended membership does not block another
+the selected business again. PartsArc Operations can reset a password independently of subscription status. One expired or suspended membership does not block another
 eligible business belonging to the same user.
 
 The migration gives businesses that were already `ACTIVE` a 30-day review grace period. It does
@@ -21,14 +19,12 @@ and history are preserved for operations; nothing is silently cancelled or relea
 ## Admin onboarding
 
 - `POST /api/v1/admin/suppliers/:businessId/owner-account` creates the one initial owner with an
-  admin-entered temporary password. The response never contains it. The owner must call
-  `POST /api/v1/auth/change-password` before supplier operations.
+  admin-entered password of 6 to 8 digits. Share it privately with the owner for sign-in.
 - `POST /api/v1/admin/suppliers/:businessId/members/:membershipId/account-status` suspends or
   reactivates the individual account with a reason. Suspension revokes all of that user's refresh
   sessions and may affect their other memberships; it does not change business/subscription state.
 - `POST /api/v1/admin/suppliers/:businessId/members/:membershipId/temporary-password` recovers an
-  existing supplier account by setting a new temporary password, revoking its sessions and
-  requiring the member to change that password at next sign-in.
+  existing supplier account by setting a new 6- to 8-digit password and revoking its sessions.
 - Existing invitation onboarding remains available. The admin must still explicitly activate the
   business and establish subscription entitlement.
 

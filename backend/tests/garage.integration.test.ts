@@ -16,6 +16,8 @@ const fixture = randomUUID().slice(0, 8);
 const email = (prefix: string) => `${prefix}-${fixture}@garage.test`;
 const username = (prefix: string) => `${prefix}-${fixture}`;
 const password = "AcceptancePassword123";
+const initialPassword = "091234";
+const newPassword = "12345678";
 const storage = mkdtempSync(join(tmpdir(), "garage-test-"));
 const env = { ...loadEnv(), REQUEST_ATTACHMENT_DIR: join(storage, ".local", "attachments") };
 const app = createApp(env, createLogger());
@@ -36,18 +38,19 @@ async function customer(name: string) {
 
 async function createGarage(admin: string, name: string) {
   const { body } = await post("/admin/garages", admin).send({
-    garageName: "Acceptance Garage " + name, name: "Garage Owner", username: username(name),
+    garageName: "Acceptance Garage " + name, name: "Garage Owner", password: initialPassword,
     email: email(name), contactPhone: "+8801700000011", months: 3, amount: 120000,
   }).expect(201);
   garageIds.push(body.data.garageId);
-  return body.data as { garageId: string; temporaryPassword: string };
+  expect(body.data).not.toHaveProperty("password");
+  return body.data as { garageId: string };
 }
 
-async function activate(name: string, temporary: string, role: string) {
-  const result = await garageLogin(username(name), temporary, role).expect(200);
+async function openWorkspace(name: string, value: string, role: string) {
+  const result = await garageLogin(email(name), value, role).expect(200);
+  expect(result.body.data.account.mustChangePassword).toBe(false);
   const token: string = result.body.data.accessToken;
-  await get("/garage/workspace", token).expect(403);
-  await post("/auth/change-password", token).send({ currentPassword: temporary, newPassword: password }).expect(200);
+  await get("/garage/workspace", token).expect(200);
   return token;
 }
 
@@ -79,10 +82,10 @@ describe("Garage inspection", () => {
     await get("/admin/garages", client).expect(403);
     const garage = await createGarage(admin, "owner");
     const another = await createGarage(admin, "other");
-    await garageLogin(username("owner"), garage.temporaryPassword, "MECHANIC").expect(401);
-    await request(app).post(api("/auth/login")).send({ email: email("owner"), password: garage.temporaryPassword }).expect(401);
-    const owner = await activate("owner", garage.temporaryPassword, "OWNER");
-    const otherOwner = await activate("other", another.temporaryPassword, "OWNER");
+    await garageLogin(email("owner"), initialPassword, "MECHANIC").expect(401);
+    await request(app).post(api("/auth/login")).send({ email: email("owner"), password: initialPassword }).expect(401);
+    const owner = await openWorkspace("owner", initialPassword, "OWNER");
+    const otherOwner = await openWorkspace("other", initialPassword, "OWNER");
 
     await request(app).get(api("/garages?area=Mirpur")).expect(200).expect(({ body }) => expect(body.data.items).toEqual([]));
     await put("/garage/profile", owner).send({
@@ -97,12 +100,12 @@ describe("Garage inspection", () => {
     });
 
     const created = await post("/garage/mechanics", owner).send({
-      email: email("mechanic"), username: username("mechanic"), name: "Garage Mechanic",
+      email: email("mechanic"), username: username("mechanic"), name: "Garage Mechanic", password: initialPassword,
     }).expect(201);
     const mechanicId: string = created.body.data.member.id;
-    const mechanic = await activate("mechanic", created.body.data.temporaryPassword, "MECHANIC");
+    const mechanic = await openWorkspace("mechanic", initialPassword, "MECHANIC");
     const newJob = await post("/garage/jobs", owner).send({
-      customer: email("client"), vehicle: "Toyota Axio", registration: "DHAKA-10", service: "Brakes", concern: "Grinding", consent: true,
+      customer: email("client"), vehicle: "Toyota Axio", registration: "DHAKA-10", service: "Brakes", concern: "Grinding",
     }).expect(201);
     const job = `/garage/jobs/${newJob.body.data.id}`;
     const evidence = job + "/evidence";
@@ -147,37 +150,42 @@ describe("Garage inspection", () => {
     await post(job + "/action", owner).send({ action: "share" }).expect(200);
     await post(job + "/action", owner).send({ action: "evidence", evidenceIds: [fileId] }).expect(200);
     await post(job + "/action", owner).send({ action: "close" }).expect(200);
-    const recoveryPath = "/admin/garage-owner-recovery";
-    const askForRecovery = (name: string, address: string) => request(app)
-      .post(api("/garage/auth/forgot-password")).send({ username: name, email: address }).expect(202);
-    const unmatched = await askForRecovery(username("owner"), email("outsider"));
-    await askForRecovery(username("mechanic"), email("mechanic"));
-    await get(recoveryPath, admin).expect(200).expect(({ body }) => expect(body.data).toEqual([]));
-    const matched = await askForRecovery(username("owner"), email("owner").toUpperCase());
-    expect(matched.body.data).toEqual(unmatched.body.data);
-    await askForRecovery(username("owner"), email("owner"));
-    await get(recoveryPath, client).expect(403);
-    const queue = await get(recoveryPath, admin).expect(200);
-    expect(queue.body.data).toHaveLength(1);
-    expect(queue.body.data[0].email).toBe(email("owner"));
-    const resetPath = recoveryPath + "/" + queue.body.data[0].memberId + "/reset";
-    await post(resetPath, client).expect(403);
-    const reset = await post(resetPath, admin).expect(200);
-    expect(reset.body.data.email).toBe(email("owner"));
-    await post(resetPath, admin).expect(409);
-    await get(recoveryPath, admin).expect(200).expect(({ body }) => expect(body.data).toEqual([]));
+    const walkIn = { vehicle: "Honda Fit", registration: "DHAKA-20", service: "Brakes", concern: "Unusual noise", mechanicId };
+    await post("/garage/jobs", otherOwner).send(walkIn).expect(404);
+    const guest = await post("/garage/jobs", owner).send(walkIn).expect(201);
+    expect(guest.body.data).toMatchObject({ customer: null, status: "Assigned", mechanicId });
+    const walkInPath = `/garage/jobs/${guest.body.data.id}`;
+    await post(walkInPath + "/evidence", mechanic).set("Content-Type", "image/png").send(image).expect(201);
+    await post(walkInPath + "/action", mechanic).send({ action: "submit", report }).expect(200);
+    await post(walkInPath + "/action", owner).send({ action: "share" }).expect(409);
+    await get("/garage/workspace", owner).expect(200).expect(({ body }) => {
+      const job = body.data.jobs.find((item: { id: string }) => item.id === guest.body.data.id);
+      expect(job.report.summary).toBe(report.summary);
+    });
+    await get("/customers/me/garage-reports", client).expect(200).expect(({ body }) => expect(body.data).toHaveLength(1));
+
+    await post("/auth/change-password", owner).send({ currentPassword: initialPassword, newPassword: password }).expect(403);
+    const garages = await get("/admin/garages", admin).expect(200);
+    const entry = garages.body.data.find((item: { id: string }) => item.id === garage.garageId);
+    const ownerReset = `/admin/garages/${garage.garageId}/members/${entry.owner.id}/reset-password`;
+    const mechanicReset = `/admin/garages/${garage.garageId}/members/${mechanicId}/reset-password`;
+    await post(ownerReset, client).send({ password: newPassword }).expect(403);
+    await post(mechanicReset, owner).send({ password: newPassword }).expect(403);
+    await post(ownerReset, admin).send({ password: "12345" }).expect(400);
+    await post(ownerReset, admin).send({ password: newPassword }).expect(200);
     await get("/garage/workspace", owner).expect(401);
-    await garageLogin(username("owner"), password, "OWNER").expect(401);
-    await activate("owner", reset.body.data.temporaryPassword, "OWNER");
-    await post(`/admin/garages/${garage.garageId}/reset-owner`, admin).expect(200);
-    await get("/garage/workspace", owner).expect(401);
-    await post(`/admin/garages/${garage.garageId}/terminate`, admin).expect(200);
+    await garageLogin(email("owner"), initialPassword, "OWNER").expect(401);
+    await openWorkspace("owner", newPassword, "OWNER");
+    await post(mechanicReset, admin).send({ password: newPassword }).expect(200);
     await get("/garage/workspace", mechanic).expect(401);
+    const resetMechanic = await openWorkspace("mechanic", newPassword, "MECHANIC");
+    await post(`/admin/garages/${garage.garageId}/terminate`, admin).expect(200);
+    await get("/garage/workspace", resetMechanic).expect(401);
     await request(app).get(api(`/garages/${slug}`)).expect(404);
     await get(customerReport + "/evidence/" + fileId, client).expect(200);
 
     await prisma.garage.update({ where: { id: another.garageId }, data: { endsAt: new Date(0) } });
     await get("/garage/workspace", otherOwner).expect(403);
-    await garageLogin(username("other"), password, "OWNER").expect(401);
+    await garageLogin(email("other"), initialPassword, "OWNER").expect(401);
   }, 30_000);
 });

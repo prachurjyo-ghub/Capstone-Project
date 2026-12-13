@@ -45,8 +45,7 @@ export function LoginForm() {
         Sign in to PartsArc.
       </h1>
       <p className="mt-3 text-sm leading-6 text-muted-text">
-        Supplier accounts are provisioned by an administrator. Public supplier
-        registration is not available.
+        Sign in with your supplier credentials. Contact PartsArc Operations if you need a password reset.
       </p>
       <form onSubmit={submit} className="mt-7 space-y-4">
         <label className="block text-xs font-bold">

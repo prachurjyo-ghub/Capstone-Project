@@ -71,21 +71,20 @@ Add one **Garages** menu item in `adminend` at `/garages`, available to authoriz
 | --- | --- |
 | Garage name | Required |
 | Owner name, phone and contact email | Required. These are admin contact details. The owner supplies the public phone separately. |
-| Owner username | Required. Trim and compare case-insensitively within the garage portal. |
-| Temporary password | Generate on the server and show once to admin for private handoff. Require a password change on first sign-in. |
+| Owner password | Admin enters 6 to 8 digits and shares the password privately with the owner. |
 | Access duration in months | Required positive whole number. Start access at creation and display the calculated expiry. |
 | Amount received in BDT | Optional manual amount. Allow zero for complimentary access and leave blank when no amount has been recorded. |
 
-- Show garage name, owner username, access end date, amount received, and status. Use **Active**, **Expired**, and **Terminated**. Display an incomplete profile separately so admin can distinguish access from directory visibility.
+- Show garage name, owner email, access end date, amount received, and status. Use **Active**, **Expired**, and **Terminated**. Display an incomplete profile separately so admin can distinguish access from directory visibility.
 - **Terminate access** asks for confirmation, blocks both garage roles immediately and removes the garage from customer search and its public detail route. Preserve jobs, reports, and records. Check expiry on requests so the cut-off works even when the worker is stopped.
-- **Reset owner credentials** creates a new temporary password, invalidates the owner's existing sessions, and requires a password change at the next sign-in. Reset leaves the current access period and termination status as recorded.
-- Use the supplier onboarding flow as a reference for temporary passwords, required password changes and session revocation. Store password hashes and audit access changes without recording plaintext secrets. [Existing supplier onboarding](../backend/src/modules/suppliers/supplier.service.ts)
+- **Reset password** lets admin set a new password of 6 to 8 digits for an owner or mechanic. Reset revokes their active sessions.
+- Store password hashes and audit access changes. [Existing supplier onboarding](../backend/src/modules/suppliers/supplier.service.ts)
 
 ## Garage portal sign-in
 
-Build one sign-in screen in `garageend` with **Garage Owner** and **Mechanic** choices, then username and password. The API verifies the credentials, garage access and active membership, and confirms that the selected role matches the account. Open each role’s **Dashboard** after sign-in. Protect each workspace route and API action based on the confirmed membership. Garage sessions use a dedicated `garage` cookie namespace so they can coexist with the customer, supplier and admin sessions.
+Build one sign-in screen in `garageend` with **Garage Owner** and **Mechanic** choices, then email or username and password. The API verifies the credentials, garage access and active membership, and confirms that the selected role matches the account. Open each role’s **Dashboard** after sign-in. Protect each workspace route and API action based on the confirmed membership. Garage sessions use a dedicated `garage` cookie namespace so they can coexist with the customer, supplier and admin sessions.
 
-Owners can request password recovery from the sign-in page using their username and registered email. Admin reviews **Owner password requests** in **Garages**, issues a temporary password, and emails it to the registered address. Issuing the password closes the request and revokes existing sessions. The owner changes the temporary password at next sign-in. Mechanics request a reset from their garage owner.
+Owners and mechanics contact PartsArc Operations for a reset. Admin sets a replacement in **Garages** and shares it privately with the account holder.
 
 ## Garage owner workspace
 
@@ -95,15 +94,15 @@ Use five menu items. Keep account actions under the avatar. Start on **Dashboard
 | --- | --- |
 | **Dashboard** | Recorded revenue, expenses, net profit or loss, sales entry count and urgent jobs. |
 | **Jobs** | **New Job** button, filters for **Needs assignment**, **Assigned**, **Ready for review** and **Closed**. Each row or card shows job reference, vehicle, mechanic and status. The detail screen contains intake data, assignment, and **Report**, **Quotation** and **Evidence** sections. |
-| **Mechanics** | Name, username, active status, and **Add Mechanic**. The owner enters the mechanic's name, username and contact email. Support editing mechanic details and resetting forgotten credentials. Show the generated temporary password once for private handoff. The mechanic changes it on first sign-in. The owner can deactivate the membership while past jobs retain their attribution. |
+| **Mechanics** | The owner adds each mechanic's name, username, email and password, and shares their sign-in credentials privately. The owner can edit mechanic details or deactivate a membership. |
 | **Finance** | Add, edit or remove a received payment or expense with a date, description and amount. |
 | **Garage Profile** | Public name, garage type, area, street address, public phone, offered services, optional hours and short description. Use **Save Profile**. A complete profile for an active garage appears in customer search automatically as soon as it is saved. |
 
 Use the garage name set by admin as the initial public name. Require an area, address, valid public phone, garage type and at least one service before showing the profile. The API applies this same eligibility rule to search and direct links. Profile edits become visible on save without an admin approval step.
 
-- **New Job** collects the existing customer account email, a short vehicle label, requested service and an optional complaint. Allow an optional saved-vehicle reference only when it belongs to that customer. Confirm the linked customer before saving. Support one garage per owner account.
+- **New Job** collects the vehicle, service and optional concern. The owner can assign an active mechanic during intake or later. Enter a customer account email for portal sharing, or leave it blank for a walk-in. A saved vehicle reference must belong to the linked customer.
 - **Assign mechanic** lists active mechanics from this garage only. The owner can reassign before a draft exists. For the first release, the API locks assignment once a draft exists and the UI explains why.
-- **Report** shows the mechanic’s findings and lets the owner return them for edits. **Quotation** lists required parts and availability alongside a BDT labour total. Leave part prices out of the quotation. **Evidence** records a customer request and lets the owner choose specific photos or clips. The owner shares the report or quotation to the linked customer account. The customer can request evidence, and the owner selects which files to share.
+- **Report** shows the mechanic’s findings and lets the owner return them for edits. **Quotation** lists required parts and availability alongside a BDT labour total. Leave part prices out of the quotation. **Evidence** records a customer request and lets the owner choose specific photos or clips. The owner shares the report or quotation to the linked customer account. The customer can request evidence, and the owner selects which files to share. For a walk-in, the owner reviews the report with the customer at the garage.
 - On desktop, use a side navigation and a job table. On mobile, keep the five main actions in a floating bottom bar, with a compact brand-and-account header. Use job cards in place of wide tables and shadcn-style Select controls for menu options.
 
 On a phone, the owner's default screen can start with this layout.
@@ -148,7 +147,7 @@ Keep one Express API and one PostgreSQL database. Run `garageend` alongside the 
 | --- | --- |
 | `Garage` | Owner contact, public profile, normalized area, garage type, service keys, access start and expiry, amount received, termination timestamp |
 | `GarageMembership` | Unique garage/user pair, unique normalized portal username, owner or mechanic role, and active state |
-| `GarageJob` | Garage, verified customer link to an existing account, intake vehicle and concern, evidence consent and its timestamp, assigned mechanic and state |
+| `GarageJob` | Garage, optional link to a customer account, intake vehicle and concern, assigned mechanic and state |
 | `InspectionReport` | Job, active author, draft or submitted status, summary and findings |
 | `InspectionEvidence` | Report, optional finding reference, file type, generated storage key, byte count and uploader |
 | `InspectionShare` | Job, owner, recipient account, customer-facing summary or selected findings, selected file IDs, share and revocation timestamps |
@@ -157,7 +156,7 @@ Provision the garage, owner identity and membership in one admin operation. Crea
 
 Use additive migrations. Return only directory fields in public search and details. Check the garage access period, termination state, active membership and job assignment as applicable on every workspace operation, including requests from existing sessions. On customer report and evidence reads, verify that the share is active and belongs to the signed-in customer. Preserve customer access to explicitly shared evidence after garage expiry or termination. A mechanic submit locks the draft. An owner can return it for edits before publication. After sharing, keep the inspection findings fixed. The owner can send an updated quotation and manage requested evidence. Store the share and its selected items in one transaction.
 
-Group routes around admin garage management, public garage search and detail, authenticated garage workspace operations, and the customer's shared reports. Derive job labels from the assignment and report state. Start an unassigned job, assign a mechanic, then move through draft and submitted. The owner can close a reviewed job. Customer share access follows the share record independently of job closure.
+Group routes around admin garage management, public garage search and detail, authenticated garage workspace operations, and the customer's shared reports. Derive job labels from the assignment and report state. Jobs can start unassigned or with a mechanic. Assigned jobs move through draft and submitted. The owner can close a reviewed job. Customer share access follows the share record independently of job closure.
 
 ### Evidence handling
 

@@ -161,41 +161,37 @@ function ReportEditor({ job, garageName, onSubmitted }: { job: Job; garageName: 
         </section>
 
         <section className="inspection-section evidence-section" aria-labelledby="evidence-title">
-          <div className="section-title"><h3 id="evidence-title">Evidence</h3><span>{job.consent ? "Consent recorded" : "Consent required"}</span></div>
-          {job.consent ? (
-            <>
-              {editable && (
-                <div className="upload-grid">
-                  <button type="button" className="upload" disabled={uploading} onClick={() => photoInput.current?.click()}><FiCamera aria-hidden="true" /><span><strong>Add photo</strong><small>JPG or PNG · up to 5 MiB</small></span></button>
-                  <button type="button" className="upload" disabled={uploading} onClick={() => clipInput.current?.click()}><FiVideo aria-hidden="true" /><span><strong>Add video clip</strong><small>MP4 · up to 30 MiB</small></span></button>
-                  <button type="button" className="upload" disabled={uploading} onClick={() => void loadDemoImages()}><FiImage aria-hidden="true" /><span><strong>Load Demo Images</strong><small>Camera Simulation Mode · two views of one vehicle</small></span></button>
-                  <input ref={photoInput} type="file" accept="image/jpeg,image/png" aria-label="Choose inspection photo" hidden onChange={(event) => addEvidence(event, "photo")} />
-                  <input ref={clipInput} type="file" accept="video/mp4" aria-label="Choose inspection clip" hidden onChange={(event) => addEvidence(event, "clip")} />
-                </div>
-              )}
-              {uploading && <p role="status">Uploading evidence… <progress aria-label="Uploading evidence" /></p>}
-              {fileError && <p className="form-error" role="alert">{fileError}</p>}
-              {retryFile && editable && <button type="button" className="button secondary" onClick={() => upload(retryFile)}>Retry upload</button>}
-              {!!report.evidence.length && <ul className="evidence-list">
-                {report.evidence.map((item) => (
-                  <li key={item.id}>
-                    {previewUrl?.id === item.id
-                      ? <img src={previewUrl.url} alt="Selected inspection evidence" />
-                      : item.kind === "photo" ? <FiImage aria-hidden="true" /> : <FiVideo aria-hidden="true" />}
-                    <span><button type="button" className="text-button" onClick={() => downloadEvidence(job.id, item)}>{item.name}</button><small>{Math.max(1, Math.round(item.size / 1024))} KiB</small></span>
-                    {editable && <button type="button" className="icon-button" aria-label={`Remove ${item.name}`} onClick={async () => {
-                      if (!await deleteEvidence(job.id, item.id)) return;
-                      if (previewUrl?.id === item.id) setPreviewUrl(null);
-                      setFileError("");
-                    }}><FiX /></button>}
-                  </li>
-                ))}
-              </ul>}
-            </>
-          ) : <p className="muted">You can submit a text report for this job.</p>}
+          <div className="section-title"><h3 id="evidence-title">Evidence</h3></div>
+          {editable && (
+            <div className="upload-grid">
+              <button type="button" className="upload" disabled={uploading} onClick={() => photoInput.current?.click()}><FiCamera aria-hidden="true" /><span><strong>Add photo</strong><small>JPG or PNG · up to 5 MiB</small></span></button>
+              <button type="button" className="upload" disabled={uploading} onClick={() => clipInput.current?.click()}><FiVideo aria-hidden="true" /><span><strong>Add video clip</strong><small>MP4 · up to 30 MiB</small></span></button>
+              <button type="button" className="upload" disabled={uploading} onClick={() => void loadDemoImages()}><FiImage aria-hidden="true" /><span><strong>Load Demo Images</strong><small>Camera Simulation Mode · two views of one vehicle</small></span></button>
+              <input ref={photoInput} type="file" accept="image/jpeg,image/png" aria-label="Choose inspection photo" hidden onChange={(event) => addEvidence(event, "photo")} />
+              <input ref={clipInput} type="file" accept="video/mp4" aria-label="Choose inspection clip" hidden onChange={(event) => addEvidence(event, "clip")} />
+            </div>
+          )}
+          {uploading && <p role="status">Uploading evidence… <progress aria-label="Uploading evidence" /></p>}
+          {fileError && <p className="form-error" role="alert">{fileError}</p>}
+          {retryFile && editable && <button type="button" className="button secondary" onClick={() => upload(retryFile)}>Retry upload</button>}
+          {!!report.evidence.length && <ul className="evidence-list">
+            {report.evidence.map((item) => (
+              <li key={item.id}>
+                {previewUrl?.id === item.id
+                  ? <img src={previewUrl.url} alt="Selected inspection evidence" />
+                  : item.kind === "photo" ? <FiImage aria-hidden="true" /> : <FiVideo aria-hidden="true" />}
+                <span><button type="button" className="text-button" onClick={() => downloadEvidence(job.id, item)}>{item.name}</button><small>{Math.max(1, Math.round(item.size / 1024))} KiB</small></span>
+                {editable && <button type="button" className="icon-button" aria-label={`Remove ${item.name}`} onClick={async () => {
+                  if (!await deleteEvidence(job.id, item.id)) return;
+                  if (previewUrl?.id === item.id) setPreviewUrl(null);
+                  setFileError("");
+                }}><FiX /></button>}
+              </li>
+            ))}
+          </ul>}
         </section>
 
-        {job.consent && <AiInspectionPanel job={job} editable={editable} />}
+        <AiInspectionPanel job={job} editable={editable} />
 
         <div className="inspection-footer">
           {message && <p className={report.summary.trim() ? "success-text" : "form-error"} role="status">{report.summary.trim() && <FiCheck aria-hidden="true" />}{message}</p>}

@@ -52,7 +52,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setMembership(selected);
     setNotice("");
     if (
-      !next.mustChangePassword &&
       selected?.isActive &&
       selected.business.status === "ACTIVE"
     ) {

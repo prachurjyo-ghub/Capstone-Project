@@ -15,6 +15,10 @@ import type { RecoveryDelivery } from "./recovery-delivery.js";
 import { createOpaqueToken, hashOpaqueToken, signAccessToken } from "./token.service.js";
 import { hasCurrentSupplierEntitlement } from "../subscriptions/subscription-access.js";
 
+function isManagedAccount(role: UserRole) {
+  return role === UserRole.GARAGE_USER || role === UserRole.SUPPLIER_OWNER || role === UserRole.SUPPLIER_STAFF;
+}
+
 export type RequestMetadata = {
   requestId: string;
   ipAddress?: string;
@@ -148,7 +152,7 @@ export class AuthService {
       phone: account.phone,
       role: account.role,
       accountStatus: account.accountStatus,
-      mustChangePassword: account.mustChangePassword,
+      mustChangePassword: !isManagedAccount(account.role) && account.mustChangePassword,
       emailVerified: account.emailVerifiedAt !== null,
       phoneVerified: account.phoneVerifiedAt !== null,
       createdAt: account.createdAt,
@@ -287,7 +291,6 @@ export class AuthService {
         passwordHash: true,
         accountStatus: true,
         role: true,
-        mustChangePassword: true,
       },
     });
     const valid = await verifyPassword(credential?.passwordHash, input.password);
@@ -319,21 +322,22 @@ export class AuthService {
     }
 
     if (
-      (credential.role === UserRole.SUPPLIER_OWNER ||
-        credential.role === UserRole.SUPPLIER_STAFF) &&
-      !credential.mustChangePassword
+      credential.role === UserRole.SUPPLIER_OWNER || credential.role === UserRole.SUPPLIER_STAFF
     ) {
       await this.assertSupplierHasEligibleBusiness(credential.id);
     }
 
     const session = this.createSessionMaterial();
     await this.database.$transaction(async (tx) => {
+      const updated = await tx.user.updateMany({
+        where: { id: credential.id, passwordHash: credential.passwordHash, accountStatus: credential.accountStatus },
+        data: { lastLoginAt: new Date() },
+      });
+      if (!updated.count) {
+        throw new AppError("Invalid email or password", { code: "INVALID_CREDENTIALS", statusCode: 401 });
+      }
       await tx.refreshSession.create({
         data: this.sessionCreateData(credential.id, session, meta),
-      });
-      await tx.user.update({
-        where: { id: credential.id },
-        data: { lastLoginAt: new Date() },
       });
       await recordAuthAudit(tx, {
         actorUserId: credential.id,
@@ -367,7 +371,6 @@ export class AuthService {
             select: {
               accountStatus: true,
               role: true,
-              mustChangePassword: true,
             },
           },
         },
@@ -375,6 +378,11 @@ export class AuthService {
 
       if (!current || (current.user.role === UserRole.GARAGE_USER) !== garage)
         return { type: "invalid" } as const;
+
+      if (isManagedAccount(current.user.role)) {
+        // Use the same lock order as an admin reset before rotating the session.
+        await tx.$queryRaw`SELECT id FROM "users" WHERE id = ${current.userId}::uuid FOR UPDATE`;
+      }
 
       if (garage && !await tx.garageMembership.findFirst({
         where: { userId: current.userId, active: true, garage: { terminatedAt: null, endsAt: { gt: now } } },
@@ -434,9 +442,7 @@ export class AuthService {
       }
 
       if (
-        (current.user.role === UserRole.SUPPLIER_OWNER ||
-          current.user.role === UserRole.SUPPLIER_STAFF) &&
-        !current.user.mustChangePassword
+        current.user.role === UserRole.SUPPLIER_OWNER || current.user.role === UserRole.SUPPLIER_STAFF
       ) {
         const memberships = await tx.supplierUser.findMany({
           where: {
@@ -578,7 +584,7 @@ export class AuthService {
       where: { email: input.email },
       select: { id: true, email: true, role: true },
     });
-    if (!account || account.role === UserRole.GARAGE_USER) {
+    if (!account || isManagedAccount(account.role)) {
       await recordAuthAudit(this.database, {
         action: "AUTH_PASSWORD_RESET_REQUESTED",
         requestId: meta.requestId,
@@ -635,8 +641,11 @@ export class AuthService {
     const now = new Date();
 
     const outcome = await this.database.$transaction(async (tx) => {
-      const resetToken = await tx.passwordResetToken.findUnique({ where: { tokenHash } });
-      if (!resetToken || resetToken.usedAt || resetToken.expiresAt <= now) return false;
+      const resetToken = await tx.passwordResetToken.findUnique({
+        where: { tokenHash },
+        include: { user: { select: { role: true } } },
+      });
+      if (!resetToken || resetToken.usedAt || resetToken.expiresAt <= now || isManagedAccount(resetToken.user.role)) return false;
 
       const consumed = await tx.passwordResetToken.updateMany({
         where: { id: resetToken.id, usedAt: null, expiresAt: { gt: now } },
@@ -718,8 +727,14 @@ export class AuthService {
   ) {
     const current = await this.database.user.findUnique({
       where: { id: userId },
-      select: { passwordHash: true },
+      select: { passwordHash: true, role: true },
     });
+    if (current && isManagedAccount(current.role)) {
+      throw new AppError("Contact PartsArc operations to reset your password", {
+        code: "ADMIN_PASSWORD_RESET_REQUIRED",
+        statusCode: 403,
+      });
+    }
     if (
       !current ||
       !(await verifyPassword(current.passwordHash, input.currentPassword))

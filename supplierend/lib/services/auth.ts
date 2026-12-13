@@ -373,18 +373,6 @@ export async function login(input: { email: string; password: string }) {
   return next;
 }
 
-export async function changePassword(input: {
-  currentPassword: string;
-  newPassword: string;
-}) {
-  const account = await apiRequest<SafeAccount>("/auth/change-password", {
-    method: "POST",
-    body: JSON.stringify(input),
-  });
-  if (session) publish({ ...session, account });
-  return account;
-}
-
 export async function logout() {
   const active = session;
   try {
@@ -443,8 +431,6 @@ export function errorMessage(error: unknown): string {
       return "This supplier subscription is expired or inactive. Contact PartsArc operations to renew access.";
     if (error.code === "SUPPLIER_BUSINESS_SUSPENDED")
       return "This supplier business is suspended. Contact PartsArc operations for review.";
-    if (error.code === "PASSWORD_CHANGE_REQUIRED")
-      return "Change the temporary password before using supplier operations.";
     return error.message;
   }
   return "Something went wrong. Please try again.";

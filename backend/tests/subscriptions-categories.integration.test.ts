@@ -14,9 +14,8 @@ import { cleanupFulfillment } from "./helpers/cleanup-fulfillment.js";
 const env = loadEnv();
 const app = createApp(env, createLogger());
 const adminPassword = "StrongAdminPassword123";
-const temporaryPassword = "TemporaryOwner123";
-const replacementTemporaryPassword = "ReplacementTemporary456";
-const ownerPassword = "PermanentOwnerPassword123";
+const ownerPassword = "012345";
+const replacementPassword = "98765432";
 
 async function clean() {
   await cleanupFulfillment(prisma);
@@ -79,7 +78,7 @@ async function setup() {
     .send({
       email: `owner-${randomUUID()}@test.local`,
       fullName: "Supplier Owner",
-      temporaryPassword,
+      temporaryPassword: ownerPassword,
     });
   expect(owner.status, JSON.stringify(owner.body)).toBe(201);
   const review = await request(app)
@@ -122,29 +121,9 @@ describe("supplier onboarding and paid subscription access", () => {
       addCalendarMonths(new Date("2024-02-29T12:00:00.000Z"), 12).toISOString(),
     ).toBe("2025-02-28T12:00:00.000Z");
   });
-  it("requires a temporary-password change and full invoice payment before operational access", async () => {
+  it("uses the assigned password once the invoice is fully paid", async () => {
     const fixture = await setup();
-    const temporaryLogin = await login(
-      fixture.business.ownerUser!.email,
-      temporaryPassword,
-    );
-    expect(temporaryLogin.status).toBe(200);
-    expect(temporaryLogin.body.data.account.mustChangePassword).toBe(true);
-    const temporaryAuth = `Bearer ${temporaryLogin.body.data.accessToken as string}`;
-    expect(
-      (
-        await request(app)
-          .get(`${env.API_PREFIX}/auth/access/supplier`)
-          .set("authorization", temporaryAuth)
-          .set("x-business-id", fixture.business.id)
-      ).body.error.code,
-    ).toBe("PASSWORD_CHANGE_REQUIRED");
-    const changed = await request(app)
-      .post(`${env.API_PREFIX}/auth/change-password`)
-      .set("authorization", temporaryAuth)
-      .send({ currentPassword: temporaryPassword, newPassword: ownerPassword });
-    expect(changed.status).toBe(200);
-    expect(changed.body.data.mustChangePassword).toBe(false);
+    expect(fixture.business.ownerUser!.mustChangePassword).toBe(false);
     expect(
       (await login(fixture.business.ownerUser!.email, ownerPassword)).body.error.code,
     ).toBe("SUPPLIER_SUBSCRIPTION_REQUIRED");
@@ -190,6 +169,7 @@ describe("supplier onboarding and paid subscription access", () => {
       ownerPassword,
     );
     expect(operationalLogin.status).toBe(200);
+    expect(operationalLogin.body.data.account.mustChangePassword).toBe(false);
     const currentSubscription = await request(app)
       .get(`${env.API_PREFIX}/supplier/subscriptions/current`)
       .set("authorization", `Bearer ${operationalLogin.body.data.accessToken as string}`)
@@ -234,7 +214,7 @@ describe("supplier onboarding and paid subscription access", () => {
     );
   });
 
-  it("lets an admin reset a member temporary password and revokes existing sessions", async () => {
+  it("lets an admin reset a member password and revokes existing sessions", async () => {
     const fixture = await setup();
     const membership = await prisma.supplierUser.findFirstOrThrow({
       where: {
@@ -242,25 +222,31 @@ describe("supplier onboarding and paid subscription access", () => {
         userId: fixture.business.ownerUser!.id,
       },
     });
-    const existingLogin = await login(
-      fixture.business.ownerUser!.email,
-      temporaryPassword,
-    );
+    await prisma.supplierBusiness.update({
+      where: { id: fixture.business.id },
+      data: { subscriptionGraceEndsAt: new Date(Date.now() + 86400000) },
+    });
+    const existingLogin = await login(fixture.business.ownerUser!.email, ownerPassword);
     expect(existingLogin.status).toBe(200);
     const existingAuthorization = `Bearer ${existingLogin.body.data.accessToken as string}`;
 
+    await request(app)
+      .post(`${env.API_PREFIX}/auth/change-password`)
+      .set("authorization", existingAuthorization)
+      .send({ currentPassword: ownerPassword, newPassword: "UnapprovedPassword123" })
+      .expect(403);
     const reset = await request(app)
       .post(
         `${env.API_PREFIX}/admin/suppliers/${fixture.business.id}/members/${membership.id}/temporary-password`,
       )
       .set("authorization", fixture.authorization)
       .send({
-        temporaryPassword: replacementTemporaryPassword,
-        reason: "Owner lost the original temporary password",
+        temporaryPassword: replacementPassword,
+        reason: "Owner lost the original password",
       });
     expect(reset.status, JSON.stringify(reset.body)).toBe(200);
-    expect(reset.body.data.user.mustChangePassword).toBe(true);
-    expect(JSON.stringify(reset.body)).not.toContain(replacementTemporaryPassword);
+    expect(reset.body.data.user.mustChangePassword).toBe(false);
+    expect(JSON.stringify(reset.body)).not.toContain(replacementPassword);
 
     expect(
       (
@@ -270,14 +256,14 @@ describe("supplier onboarding and paid subscription access", () => {
       ).status,
     ).toBe(401);
     expect(
-      (await login(fixture.business.ownerUser!.email, temporaryPassword)).status,
+      (await login(fixture.business.ownerUser!.email, ownerPassword)).status,
     ).toBe(401);
     const replacementLogin = await login(
       fixture.business.ownerUser!.email,
-      replacementTemporaryPassword,
+      replacementPassword,
     );
     expect(replacementLogin.status).toBe(200);
-    expect(replacementLogin.body.data.account.mustChangePassword).toBe(true);
+    expect(replacementLogin.body.data.account.mustChangePassword).toBe(false);
 
     const audit = await prisma.auditLog.findFirstOrThrow({
       where: {
@@ -288,9 +274,9 @@ describe("supplier onboarding and paid subscription access", () => {
     expect(audit.metadata).toMatchObject({
       businessId: fixture.business.id,
       membershipId: membership.id,
-      reason: "Owner lost the original temporary password",
+      reason: "Owner lost the original password",
     });
-    expect(JSON.stringify(audit)).not.toContain(replacementTemporaryPassword);
+    expect(JSON.stringify(audit)).not.toContain(replacementPassword);
   });
 
   it("makes invoice creation and payment retries idempotent and rejects overpayment", async () => {
@@ -392,13 +378,9 @@ describe("supplier category governance", () => {
     });
     const supplierLogin = await login(
       fixture.business.ownerUser!.email,
-      temporaryPassword,
+      ownerPassword,
     );
     const supplierAuth = `Bearer ${supplierLogin.body.data.accessToken as string}`;
-    await request(app)
-      .post(`${env.API_PREFIX}/auth/change-password`)
-      .set("authorization", supplierAuth)
-      .send({ currentPassword: temporaryPassword, newPassword: ownerPassword });
     const requested = await request(app)
       .post(`${env.API_PREFIX}/supplier/subscriptions/category-requests`)
       .set("authorization", supplierAuth)

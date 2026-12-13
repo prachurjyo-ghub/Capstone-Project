@@ -8,7 +8,6 @@ export type AuthenticatedUser = {
   accountStatus: AccountStatus;
   sessionId: string;
   sessionFamilyId: string;
-  mustChangePassword: boolean;
 };
 
 export type SupplierAccess = {

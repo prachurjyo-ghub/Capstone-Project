@@ -112,19 +112,10 @@ export function PortalShell({ children }: { children: React.ReactNode }) {
     if (ready && !account && !isPublicRoute) {
       router.replace(`/login?next=${encodeURIComponent(pathname)}`);
     }
-    if (
-      ready &&
-      account?.mustChangePassword &&
-      pathname !== "/change-password"
-    ) {
-      router.replace("/change-password");
-    }
   }, [account, isPublicRoute, pathname, ready, router]);
 
   if (isPublicRoute) return children;
   if (!ready || !account) return <FullPageLoading />;
-  if (pathname === "/change-password") return children;
-  if (account.mustChangePassword) return <FullPageLoading />;
   if (!membership?.isActive || membership.business.status !== "ACTIVE") {
     return <RestrictedBusiness />;
   }

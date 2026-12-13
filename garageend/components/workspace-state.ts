@@ -19,11 +19,10 @@ export type Job = {
   vehicle: string;
   registration: string;
   service: string;
-  customer?: string;
+  customer?: string | null;
   concern: string;
   mechanicId: string;
   status: JobStatus;
-  consent: boolean;
   report?: Report;
   aiInspection?: AiInspection | null;
   sharedEvidence?: string[];
@@ -35,7 +34,7 @@ export type Mechanic = { id: string; name: string; username: string; email: stri
 export type GarageProfile = { name: string; area: string; type: string; address: string; phone: string; hours: string; description: string; services: string[] };
 type GarageWorkspace = { jobs: Job[]; mechanics: Mechanic[]; profile: GarageProfile; finance: FinanceEntry[]; identity: GarageIdentity };
 export type GarageRole = "OWNER" | "MECHANIC";
-export type GarageIdentity = Mechanic & { role: GarageRole; mustChangePassword: boolean };
+export type GarageIdentity = Mechanic & { role: GarageRole };
 
 export const garageServices = ["Diagnostics", "Brakes", "AC service", "Electrical", "Body repair", "Routine service"];
 
@@ -118,14 +117,7 @@ export async function login(username: string, password: string, role: GarageRole
     throw error;
   }
 }
-export function requestOwnerRecovery(username: string, email: string) {
-  return api("/garage/auth/forgot-password", json("POST", { username, email }), false);
-}
 export const garageIdentity = () => api<GarageIdentity>("/garage/me");
-export async function changePassword(currentPassword: string, newPassword: string) {
-  await api("/auth/change-password", json("POST", { currentPassword, newPassword }));
-  return garageIdentity();
-}
 export async function logout() {
   await api("/auth/logout", { method: "POST" });
   token = "";
@@ -159,7 +151,7 @@ const jobPath = (id: string) => "/garage/jobs/" + encodeURIComponent(id);
 export function jobAction(id: string, value: Record<string, unknown>) {
   return mutate(jobPath(id) + "/action", json("POST", value));
 }
-export function saveJob(value: Pick<Job, "vehicle" | "registration" | "service" | "customer" | "concern" | "consent">) {
+export function saveJob(value: Pick<Job, "vehicle" | "registration" | "service" | "concern"> & { customer?: string; mechanicId?: string }) {
   return mutate<Job>("/garage/jobs", json("POST", value));
 }
 export function uploadEvidence(id: string, file: File) {
@@ -200,11 +192,8 @@ export function saveMechanic(value: MemberInput, member: Pick<Mechanic, "id" | "
   const { name, email, username } = value;
   return mutate("/garage/mechanics/" + encodeURIComponent(member.id), json("PUT", { name, email, username, active: member.active }));
 }
-export function createMechanic(value: MemberInput) {
-  return mutate<{ member: Mechanic; temporaryPassword: string }>("/garage/mechanics", json("POST", value));
-}
-export function resetMechanic(id: string) {
-  return mutate<{ temporaryPassword: string }>("/garage/mechanics/" + encodeURIComponent(id) + "/reset", { method: "POST" });
+export function createMechanic(value: MemberInput & { password: string }) {
+  return mutate<{ member: Mechanic }>("/garage/mechanics", json("POST", value));
 }
 export function saveMechanicProfile(profile: Pick<Mechanic, "name" | "email" | "phone" | "specialty" | "photo">) {
   return mutate("/garage/mechanic/profile", json("PUT", profile));

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { managedPasswordSchema } from "../auth/auth.schemas.js";
 
 export const garageAreas = ["Mirpur", "Dhanmondi", "Uttara"] as const;
 export const garageTypes = ["General workshop", "Specialist workshop", "Body shop"] as const;
@@ -11,14 +12,16 @@ const phone = text(24).regex(/^\+?[0-9][0-9 -]{6,20}$/);
 const money = z.number().int().min(0).max(2_000_000_000);
 export const id = z.string().uuid();
 export const credentials = z.object({ name: text(120).min(2), username, email }).strict();
-export const createGarage = credentials.extend({
+export const setPassword = z.object({ password: managedPasswordSchema }).strict();
+export const createMechanic = credentials.extend(setPassword.shape);
+export const createGarage = createMechanic.extend({
+  username: username.optional(),
   garageName: text(160).min(2), contactPhone: phone, months: z.number().int().min(1).max(120),
   amount: money.nullable().optional(),
 });
 export const signIn = z.object({
-  username, password: z.string().min(1).max(128), role: z.enum(["OWNER", "MECHANIC"]),
+  username: z.union([username, email]), password: z.string().min(1).max(128), role: z.enum(["OWNER", "MECHANIC"]),
 }).strict();
-export const ownerRecovery = z.object({ username, email }).strict();
 export const directory = z.object({
   area: z.enum(garageAreas), service: z.enum(garageServices).optional(), type: z.enum(garageTypes).optional(),
   page: z.coerce.number().int().min(1).max(1000).default(1),
@@ -36,9 +39,9 @@ export const mechanicProfile = z.object({
   photo: z.string().max(700_000).nullable().optional(),
 }).strict();
 export const createJob = z.object({
-  customer: email, vehicle: text(120).min(2), registration: text(100),
-  service: z.enum(garageServices), concern: text(1500), consent: z.boolean(),
-  vehicleId: id.optional(),
+  customer: email.optional(), vehicle: text(120).min(2), registration: text(100),
+  service: z.enum(garageServices), concern: text(1500), consent: z.boolean().optional(),
+  vehicleId: id.optional(), mechanicId: id.optional(),
 }).strict();
 export const inspectionReport = z.object({
   summary: text(2000),

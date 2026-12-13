@@ -17,6 +17,7 @@ const suffix = randomUUID().slice(0, 8);
 const address = (name: string) => `ai-${name}-${suffix}@garage.test`;
 const username = (name: string) => `ai-${name}-${suffix}`;
 const password = "AcceptancePassword123";
+const garagePassword = "123456";
 const storage = mkdtempSync(join(tmpdir(), "garage-ai-test-"));
 const env = { ...loadEnv(), AI_INSPECTION_ENABLED: true, AI_SERVICE_URL: "http://127.0.0.1:8001",
   REQUEST_ATTACHMENT_DIR: join(storage, "attachments") };
@@ -48,21 +49,19 @@ describe("real garage AI inference", () => {
     const admin = (await request(app).post(api("/auth/login")).send({ email: address("admin"), password }).expect(200)).body.data.accessToken as string;
     const customer = (await request(app).post(api("/auth/register")).send({ email: address("customer"), password, fullName: "AI Customer" }).expect(201)).body.data.accessToken as string;
     const created = await post("/admin/garages", admin).send({ garageName: "AI Test Garage", name: "Garage Owner",
-      username: username("owner"), email: address("owner"), contactPhone: "+8801700000011", months: 3, amount: 0 }).expect(201);
+      username: username("owner"), email: address("owner"), password: garagePassword, contactPhone: "+8801700000011", months: 3, amount: 0 }).expect(201);
     garageId = created.body.data.garageId;
     const ownerLogin = await request(app).post(api("/garage/auth/login")).set("x-auth-client", "garage")
-      .send({ username: username("owner"), password: created.body.data.temporaryPassword, role: "OWNER" }).expect(200);
+      .send({ username: username("owner"), password: garagePassword, role: "OWNER" }).expect(200);
     const owner = ownerLogin.body.data.accessToken as string;
-    await post("/auth/change-password", owner).send({ currentPassword: created.body.data.temporaryPassword, newPassword: password }).expect(200);
     const mechanicCreated = await post("/garage/mechanics", owner).send({ email: address("mechanic"),
-      username: username("mechanic"), name: "AI Mechanic" }).expect(201);
+      username: username("mechanic"), name: "AI Mechanic", password: garagePassword }).expect(201);
     const mechanicId = mechanicCreated.body.data.member.id as string;
     const mechanicLogin = await request(app).post(api("/garage/auth/login")).set("x-auth-client", "garage")
-      .send({ username: username("mechanic"), password: mechanicCreated.body.data.temporaryPassword, role: "MECHANIC" }).expect(200);
+      .send({ username: username("mechanic"), password: garagePassword, role: "MECHANIC" }).expect(200);
     const mechanic = mechanicLogin.body.data.accessToken as string;
-    await post("/auth/change-password", mechanic).send({ currentPassword: mechanicCreated.body.data.temporaryPassword, newPassword: password }).expect(200);
     const job = await post("/garage/jobs", owner).send({ customer: address("customer"), vehicle: "Demo vehicle",
-      registration: "DEMO", service: "Body repair", concern: "Inspect visible damage", consent: true }).expect(201);
+      registration: "DEMO", service: "Body repair", concern: "Inspect visible damage" }).expect(201);
     const path = `/garage/jobs/${job.body.data.id}`;
     await post(path + "/action", owner).send({ action: "assign", mechanicId }).expect(200);
     const photo = readFileSync(resolve(process.cwd(), "../aiservice/demo-assets/damaged-vehicle.jpg"));

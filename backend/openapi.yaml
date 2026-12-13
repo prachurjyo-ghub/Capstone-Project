@@ -51,7 +51,7 @@ paths:
       security: [{ bearerAuth: [] }]
       parameters: [{ $ref: "#/components/parameters/BusinessPathId" }]
       responses:
-        "201": { description: Initial owner created with mandatory credential change }
+        "201": { description: Initial owner created with the assigned password }
         "409": { $ref: "#/components/responses/Error" }
   /admin/suppliers/{businessId}/members/{membershipId}/temporary-password:
     post:
@@ -61,7 +61,7 @@ paths:
         - { $ref: "#/components/parameters/BusinessPathId" }
         - { $ref: "#/components/parameters/MembershipPathId" }
       responses:
-        "200": { description: Temporary password set and active sessions revoked }
+        "200": { description: New password set and active sessions revoked }
         "404": { $ref: "#/components/responses/Error" }
   /admin/subscriptions/plans:
     get:

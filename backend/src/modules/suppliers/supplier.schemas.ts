@@ -1,6 +1,6 @@
 import { SupplierBusinessStatus } from "@prisma/client";
 import { z } from "zod";
-import { strongPasswordSchema } from "../auth/auth.schemas.js";
+import { managedPasswordSchema, strongPasswordSchema } from "../auth/auth.schemas.js";
 
 const emailSchema = z
   .string()
@@ -88,7 +88,7 @@ export const createOwnerAccountSchema = z
   .object({
     email: emailSchema,
     fullName: z.string().trim().min(2).max(120),
-    temporaryPassword: strongPasswordSchema,
+    temporaryPassword: managedPasswordSchema,
     phone: phoneSchema.optional(),
   })
   .strict();
@@ -118,7 +118,7 @@ export const updateMemberAccountStatusSchema = z
 
 export const resetMemberTemporaryPasswordSchema = z
   .object({
-    temporaryPassword: strongPasswordSchema,
+    temporaryPassword: managedPasswordSchema,
     reason: z.string().trim().min(3).max(500),
   })
   .strict();

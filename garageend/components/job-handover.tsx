@@ -17,6 +17,7 @@ export function JobHandover({ job }: { job: Job }) {
   const report = job.report;
   if (!report) return null;
   const quotation = job.quotation;
+  const linkedCustomer = !!job.customer;
   const canHandover = job.status === "Ready for review" || job.status === "Shared";
 
   async function submitQuotation(event: FormEvent<HTMLFormElement>) {
@@ -36,7 +37,7 @@ export function JobHandover({ job }: { job: Job }) {
       quotation: { labour, parts, availability, note: String(form.get("note")).trim(), status: handingOver ? "Ready to hand over" : "Draft" },
     })) return;
     setError("");
-    setMessage(handingOver ? "Quotation sent to the customer." : "Quotation draft saved.");
+    setMessage(handingOver ? (linkedCustomer ? "Quotation sent to the customer." : "Quotation ready for in-person handover.") : "Quotation draft saved.");
   }
 
   async function update(action: Record<string, unknown>, text: string) {
@@ -54,7 +55,8 @@ export function JobHandover({ job }: { job: Job }) {
           <p>{report.summary}</p>
           {report.findings.map((finding, index) => <div className="finding-read" key={index}><strong>{finding.component}</strong><p>{finding.issue}</p><span>{finding.nextStep}</span>{report.evidence.filter((file) => finding.evidenceIds?.includes(file.id)).map((file) => <button key={file.id} type="button" className="text-button" onClick={() => downloadEvidence(job.id, file)}>{file.name}</button>)}</div>)}
           {job.status === "Ready for review" && <button className="button secondary full" type="button" onClick={() => update({ action: "return" }, "Report returned for edits.")}>Return for edits</button>}
-          {job.status === "Ready for review" && <button className="button primary full" type="button" onClick={() => update({ action: "share" }, "Inspection report shared.")}>Share inspection report</button>}
+          {linkedCustomer && job.status === "Ready for review" && <button className="button primary full" type="button" onClick={() => update({ action: "share" }, "Inspection report shared.")}>Share inspection report</button>}
+          {!linkedCustomer && <p className="muted">Review this report with the walk-in customer at the garage.</p>}
           {job.shared && <button className="button secondary full" type="button" onClick={() => {
             if (window.confirm("Remove the customer's access to this report and its evidence?")) {
               void update({ action: "revoke" }, "Customer access revoked.");
@@ -77,21 +79,21 @@ export function JobHandover({ job }: { job: Job }) {
             {error && <p className="form-error" role="alert">{error}</p>}
             <div className="handover-actions">
               {!job.shared && <button className="button secondary" type="submit" value="draft">Save draft</button>}
-              <button className="button primary" type="submit" value="handover">Send quotation <FiArrowRight aria-hidden="true" /></button>
+              <button className="button primary" type="submit" value="handover">{linkedCustomer ? "Send quotation" : "Save for handover"} <FiArrowRight aria-hidden="true" /></button>
             </div>
           </form>}
         </>
       )}
       {tab === "Evidence" && (
         <>
-          <h4>Customer evidence</h4>
+          <h4>{linkedCustomer ? "Customer evidence" : "Inspection evidence"}</h4>
           {job.evidenceRequested && <p className="share-message">Customer requested photo or video.</p>}
           {report.evidence.length ? report.evidence.map((item) => (
             <div key={item.id} className="evidence-choice">
-              <input type="checkbox" aria-label={`Share ${item.name}`} checked={selected.includes(item.id)} disabled={!job.shared || !job.evidenceRequested} onChange={(event) => {
+              {linkedCustomer && <input type="checkbox" aria-label={`Share ${item.name}`} checked={selected.includes(item.id)} disabled={!job.shared || !job.evidenceRequested} onChange={(event) => {
                 const checked = event.currentTarget.checked;
                 setSelected((ids) => checked ? [...ids, item.id] : ids.filter((id) => id !== item.id));
-              }} />
+              }} />}
               {item.kind === "photo" ? <FiImage aria-hidden="true" /> : <FiVideo aria-hidden="true" />} <button type="button" className="text-button" onClick={() => downloadEvidence(job.id, item)}>{item.name}</button>
             </div>
           )) : <p className="muted">This inspection has no photos or clips attached.</p>}

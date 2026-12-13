@@ -20,6 +20,9 @@ export type ActionField = {
     | "datetime-local"
     | "select";
   required?: boolean;
+  inputMode?: "numeric";
+  pattern?: string;
+  maxLength?: number;
   placeholder?: string;
   options?: Array<{ label: string; value: string }>;
   defaultValue?: string | number;
@@ -120,6 +123,9 @@ export function ActionForm({
                 required={field.required}
                 placeholder={field.placeholder}
                 defaultValue={field.defaultValue}
+                inputMode={field.inputMode}
+                pattern={field.pattern}
+                maxLength={field.maxLength}
                 autoComplete="new-password"
               />
               <button

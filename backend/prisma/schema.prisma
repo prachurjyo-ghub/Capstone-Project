@@ -2646,7 +2646,7 @@ enum GarageJobStatus {
 model GarageJob {
   id                String          @id @default(uuid()) @db.Uuid
   garageId          String          @db.Uuid
-  customerId        String          @db.Uuid
+  customerId        String?         @db.Uuid
   mechanicId        String?         @db.Uuid
   vehicle           String
   registration      String          @default("")
@@ -2661,7 +2661,7 @@ model GarageJob {
   evidenceRequested Boolean         @default(false)
   createdAt         DateTime        @default(now())
   garage            Garage          @relation(fields: [garageId], references: [id], onDelete: Restrict)
-  customer          CustomerProfile @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  customer          CustomerProfile?@relation(fields: [customerId], references: [id], onDelete: Restrict)
   mechanic          GarageMembership? @relation(fields: [mechanicId], references: [id], onDelete: Restrict)
   evidence          GarageEvidence[]
   share             GarageShare?

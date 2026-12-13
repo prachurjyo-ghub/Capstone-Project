@@ -48,7 +48,7 @@ export default function BusinessAccountPage() {
       <Panel className="p-5"><HiOutlineBuildingOffice2 className="size-7 text-blue" /><h3 className="mt-3 font-bold">Admin-managed enrollment</h3><p className="mt-2 text-sm leading-6 text-muted-text">Plans and supplier enrollment are controlled by PartsArc. This portal does not initiate unsupported self-service billing.</p><Link href="/messages" className={cn(buttonVariants({ variant: "outline" }), "mt-5")}>Contact operations</Link></Panel>
     </div> : null}
     {tab === "security" ? <div className="grid gap-5 lg:grid-cols-2">
-      <Panel className="p-5"><HiKey className="size-7 text-blue" /><h3 className="mt-3 font-bold">Password</h3><p className="mt-2 text-sm text-muted-text">Change the password for your own supplier account. This does not affect other business members.</p><Link href="/change-password" className={cn(buttonVariants({ variant: "default" }), "mt-5")}>Change password</Link></Panel>
+      <Panel className="p-5"><HiKey className="size-7 text-blue" /><h3 className="mt-3 font-bold">Password</h3><p className="mt-2 text-sm text-muted-text">Contact PartsArc Operations to reset your password.</p></Panel>
       <Panel className="p-5"><HiOutlineBuildingOffice2 className="size-7 text-blue" /><h3 className="mt-3 font-bold">Active business</h3><p className="mt-2 text-sm text-muted-text">{membership?.business.displayName}<br />Membership and business status are validated on every supplier API request.</p><div className="mt-4"><StatusBadge status={membership?.business.status ?? "Unknown"} /></div></Panel>
     </div> : null}
   </div>
