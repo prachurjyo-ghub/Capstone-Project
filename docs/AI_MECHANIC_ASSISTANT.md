@@ -22,10 +22,12 @@ GEMINI_API_KEY=
 GEMINI_MODEL=gemini-3.5-flash-lite
 AI_ENABLED=false
 AI_DEV_MOCK=false
+AI_DEV_DEMOS=false
 ```
 
 - Set `AI_ENABLED=true` and supply `GEMINI_API_KEY` to enable live analysis. The SDK uses the Gemini Developer API with the configured model and project. Use a Google AI Studio free-tier project for the capstone. Model availability and quota are project-specific. [Model capabilities](https://aistudio.google.com/docs/models/gemini-3.5-flash-lite) · [Pricing](https://aistudio.google.com/docs/pricing#gemini-3.5-flash-lite) · [Rate limits](https://aistudio.google.com/docs/rate-limits)
 - For a keyless workshop demo, set `AI_DEV_MOCK=true` with `NODE_ENV=development` and keep `AI_ENABLED=false`. The overview offers dirty air filter replacement, a worn brake pad, battery terminal corrosion, poor fuel economy and incomplete repair evidence. Fixtures are labeled, have dedicated sessions and use [attributed reference photographs](../backend/demo/assistant/ATTRIBUTION.md). Seeded demo jobs are hidden from the standard garage job list. A configured live provider takes precedence over fixtures.
+- Set `AI_DEV_DEMOS=true` in development to show the same one-click sample inspections with live Gemini enabled. Sample evidence is labeled, and a live analysis uses the configured provider.
 - With Gemini unconfigured, intake, private evidence, mechanic confirmation, manual checks, saved reports and printing are available. `AI_INSPECTION_ENABLED` and `AI_SERVICE_URL` still configure the earlier exterior inspection service.
 
 ## Gemini requests and evidence
@@ -52,7 +54,7 @@ All assistant API paths start with `/api/v1/garage/assistant` and use the existi
 | `POST /sessions/:sessionId/media` | Upload a private original or frame with a stage and optional source timestamp |
 | `GET /sessions/:sessionId/media/:mediaId` | Read authorized evidence |
 | `POST /sessions/:sessionId/analyses` | Run or retrieve a parts, repair or diagnostic analysis |
-| `POST /demos/:scenario` | Create a fixture session in development mock mode |
+| `POST /demos/:scenario` | Create a fixture session when development demos are enabled |
 
 The [assistant migration](../backend/prisma/migrations/20261213110000_garage_mechanic_assistant/migration.sql) adds garage assistant session, repair, media and analysis tables linked to the existing garage job. Sessions store vehicle details and versioned manual checks. Analysis rows store input media IDs, model, result, status and timestamps. Repair and checklist changes are auditable through the existing log.
 

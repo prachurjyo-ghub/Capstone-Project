@@ -63,6 +63,7 @@ const envSchema = z
     REQUEST_ATTACHMENT_DIR: z.string().min(1).default(".local/request-attachments"),
     AI_ENABLED: z.stringbool().default(false),
     AI_DEV_MOCK: z.stringbool().default(false),
+    AI_DEV_DEMOS: z.stringbool().default(false),
     GEMINI_API_KEY: z.string().trim().optional(),
     GEMINI_MODEL: z.string().trim().optional()
       .transform((value) => value || "gemini-3.5-flash-lite").pipe(z.string().regex(/^[a-z0-9.-]+$/)),

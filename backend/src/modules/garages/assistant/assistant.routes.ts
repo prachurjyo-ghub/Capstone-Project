@@ -97,6 +97,8 @@ function viewAnalysis(row: GarageAssistantAnalysis) {
 export function createGarageAssistantRouter(database: PrismaClient, env: Env) {
   const router = Router();
   const provider = new GeminiAssistant(env);
+  const demosEnabled =
+    env.NODE_ENV === "development" && (env.AI_DEV_DEMOS || provider.mode === "MOCK");
   const evidenceRoot = resolve(env.REQUEST_ATTACHMENT_DIR + "-garage-evidence");
   const files = resolve(evidenceRoot, "assistant");
   const demoFiles = resolve("demo", "assistant");
@@ -127,7 +129,7 @@ export function createGarageAssistantRouter(database: PrismaClient, env: Env) {
   });
   const sessionScope = (res: Response) => ({
     job: jobScope(actor(res)),
-    ...(provider.mode !== "MOCK" && { demoKey: null }),
+    ...(!demosEnabled && { demoKey: null }),
   });
   const send = (req: Request, res: Response, data: unknown, status = 200) => {
     res.setHeader("Cache-Control", "private, no-store");
@@ -182,7 +184,7 @@ export function createGarageAssistantRouter(database: PrismaClient, env: Env) {
         JOIN "garage_jobs" j ON j.id = s."jobId"
         CROSS JOIN LATERAL jsonb_array_elements(s.checks) c(value)
         WHERE j."garageId" = ${actor(res).garageId}::uuid AND j."mechanicId" = ${actor(res).id}::uuid
-          AND (s."demoKey" IS NULL OR ${provider.mode === "MOCK"})
+          AND (s."demoKey" IS NULL OR ${demosEnabled})
           AND s."completedAt" IS NULL AND c.value->>'status' = 'PENDING'`,
       database.garageAssistantSession.count({
         where: { ...where, completedAt: { not: null } },
@@ -212,10 +214,9 @@ export function createGarageAssistantRouter(database: PrismaClient, env: Env) {
         pendingChecks: pendingChecks[0]?.count ?? 0,
         saved,
       },
-      demos:
-        provider.mode === "MOCK"
-          ? Object.entries(scenarios).map(([key, { title }]) => ({ key, title }))
-          : [],
+      demos: demosEnabled
+        ? Object.entries(scenarios).map(([key, { title }]) => ({ key, title }))
+        : [],
       references: diagnosticReferences.map(({ topic, publisher, url, check }) => ({
         topic,
         publisher,
@@ -343,7 +344,7 @@ export function createGarageAssistantRouter(database: PrismaClient, env: Env) {
   });
 
   router.post("/demos/:scenario", async (req, res) => {
-    if (provider.mode !== "MOCK") return notFound();
+    if (!demosEnabled) return notFound();
     const key = z
       .enum(
         Object.keys(scenarios) as [keyof typeof scenarios, ...(keyof typeof scenarios)[]],
