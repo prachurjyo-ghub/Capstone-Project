@@ -1,0 +1,17 @@
+# PartsArc catalogue sample photography
+
+Thirty independent WebP catalogue illustrations for PA-001 through PA-030. Created with the built-in ImageGen tool as three contact sheets and extracted into separate product files. These images illustrate the type of part shown. Confirm part numbers and vehicle fitment against the listing details.
+
+## ImageGen prompts
+
+### Sheet 1
+
+Photorealistic automotive e-commerce contact sheet: EXACTLY 2 columns by 5 rows, 10 equal rectangular cells, row-major reading order, edge-to-edge homogeneous pale gray studio backgrounds, no gutter, no border, no text, no labels, no watermark. Each cell contains only a centered clean unbranded photograph of its specified part with generous 12% margin and natural soft shadow, never touches a cell boundary. Tall portrait output. Keep the grid geometrically exact. Row by row left then right: 1. rectangular orange pleated engine panel air filter; 2. rectangular gray activated carbon cabin filter; 3. black cylindrical spin-on engine oil filter; 4. ceramic front brake pad set with four black pads; 5. vented front brake rotor silver disc; 6. rear drum brake shoe set with curved shoes; 7. front gas strut assembly with black coil spring; 8. rear gas shock absorber with exposed silver piston; 9. front stabilizer link slim rod with two ball joints; 10. outer tie rod end with tapered threaded stud. Exactly 10 cells.
+
+### Sheet 2
+
+Photorealistic automotive e-commerce contact sheet: EXACTLY 2 columns by 5 rows, 10 equal rectangular cells, row-major reading order, edge-to-edge homogeneous pale gray studio backgrounds, no gutter, no border, no text, no labels, no watermark. Each cell contains only a centered clean unbranded photograph of its specified part with generous 12% margin and natural soft shadow, never touches a cell boundary. Tall portrait output. Keep the grid geometrically exact. Row by row left then right: 1. steering rack mount rubber bushing with split black rubber; 2. steering column intermediate shaft with universal joints; 3. automotive 12V starter battery black rectangular case; 4. automotive alternator ribbed aluminum shell with pulley; 5. automotive starter motor with solenoid; 6. iridium spark plug with white ceramic body; 7. pencil ignition coil long black stick; 8. crankshaft position sensor with small connector and mounting tab; 9. aluminum engine radiator with black plastic side tanks; 10. engine coolant thermostat metal valve with spring. Exactly 10 cells.
+
+### Sheet 3
+
+Photorealistic automotive e-commerce contact sheet: EXACTLY 2 columns by 5 rows, 10 equal rectangular cells, row-major reading order, edge-to-edge homogeneous pale gray studio backgrounds, no gutter, no border, no text, no labels, no watermark. Each cell contains only a centered clean unbranded photograph of its specified part with generous 12% margin and natural soft shadow, never touches a cell boundary. Tall portrait output. Keep the grid geometrically exact. Row by row left then right: 1. radiator cooling fan assembly black fan and shroud; 2. outer CV joint kit with rubber boot; 3. front wheel hub bearing assembly with wheel studs; 4. manual clutch disc kit with disc and pressure plate; 5. single 24 inch black beam wiper blade; 6. 12V windshield washer pump with small hose ports; 7. H11 halogen headlamp bulb with right angle plug; 8. six-rib serpentine belt arranged in loop; 9. automatic accessory belt tensioner arm and pulley; 10. timing belt kit with toothed belt, tensioner and idler pulleys. Exactly 10 cells.

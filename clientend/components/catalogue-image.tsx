@@ -27,7 +27,13 @@ type Props = Omit<ImageProps, "src" | "alt" | "unoptimized"> & {
 export function CatalogueImage({ product, ...props }: Props) {
   const [failedSource, setFailedSource] = useState<string>();
   const fallback = categoryImages[product.category.slug] ?? defaultImage;
-  const path = product.imagePath ?? product.category.imagePath ?? fallback;
+  const code = product.catalogueCode;
+  const bundledImage =
+    code && /^PA-(?:00[1-9]|0[12][0-9]|030)$/.test(code)
+      ? `/assets/catalogue/${code}.webp`
+      : null;
+  const path =
+    bundledImage ?? product.imagePath ?? product.category.imagePath ?? fallback;
   const source = path.startsWith("/api/v1/catalogue/listing-images/")
     ? new URL(path, imageOrigin).href
     : path;
