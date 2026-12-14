@@ -112,19 +112,25 @@ async function parse<T>(response: Response): Promise<T> {
 }
 
 async function fetchWithRecovery(url: string, init: RequestInit) {
-  const response = await fetch(url, init);
-  if (
-    ![429, 502, 503, 504].includes(response.status) ||
-    !response.headers.has("x-render-routing")
-  )
-    return response;
-  for (const delay of [1500, 3000, 5000, 8000, 8000]) {
+  const timeout = AbortSignal.timeout(25000);
+  const signal = init.signal
+    ? AbortSignal.any([init.signal, timeout])
+    : timeout;
+  const options = { ...init, signal };
+  const response = await fetch(url, options);
+  const proxyUnavailable =
+    [502, 503, 504].includes(response.status) &&
+    !response.headers.get("content-type")?.includes("application/json");
+  if (!proxyUnavailable) return response;
+  for (const delay of [1500, 3000, 5000]) {
     await new Promise((resolve) => setTimeout(resolve, delay));
+    signal.throwIfAborted();
     const health = await fetch(`${BASE}/health`, {
       headers: { accept: "application/json", "x-auth-client": CLIENT },
       credentials: "include",
+      signal: AbortSignal.any([signal, AbortSignal.timeout(2500)]),
     }).catch(() => null);
-    if (health?.ok) return fetch(url, init);
+    if (health?.ok) return fetch(url, options);
   }
   return response;
 }
@@ -147,7 +153,13 @@ async function raw<T>(path: string, init: RequestInit = {}, token?: string) {
       headers,
       credentials: "include",
     });
-  } catch {
+  } catch (error) {
+    if (error instanceof DOMException && error.name === "TimeoutError")
+      throw new ApiError(
+        "PartsArc took too long to respond. Please try again.",
+        "REQUEST_TIMEOUT",
+        0,
+      );
     throw new ApiError("PartsArc API is unreachable.", "NETWORK_ERROR", 0);
   }
   return parse<T>(response);
@@ -155,7 +167,11 @@ async function raw<T>(path: string, init: RequestInit = {}, token?: string) {
 
 async function locked<T>(operation: () => Promise<T>): Promise<T> {
   if (typeof navigator !== "undefined" && navigator.locks)
-    return navigator.locks.request(LOCK, operation);
+    return navigator.locks.request(
+      LOCK,
+      { signal: AbortSignal.timeout(6000) },
+      operation,
+    );
   const key = `${LOCK}:lease`,
     owner = crypto.randomUUID();
   for (;;) {
@@ -293,7 +309,11 @@ export async function logout() {
     publish(null);
   }
 }
-export const restore = refresh;
+export function restore() {
+  if (session) return Promise.resolve(session);
+  if (!cookie(CSRF)) return Promise.resolve(null);
+  return refresh();
+}
 export const message = (error: unknown) =>
   error instanceof ApiError
     ? `${error.message}${error.requestId ? ` · Request ${error.requestId}` : ""}`

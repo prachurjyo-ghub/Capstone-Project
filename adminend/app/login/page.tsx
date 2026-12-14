@@ -23,20 +23,31 @@ export default function LoginPage() {
 }
 
 function LoginForm() {
-  const { login, notice } = useAuth();
+  const { login, notice, ready } = useAuth();
   const router = useRouter();
   const params = useSearchParams();
   const [busy, setBusy] = useState(false);
+  const [formError, setFormError] = useState("");
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setBusy(true);
+    if (busy || !ready) return;
     const data = new FormData(event.currentTarget);
-    const ok = await login(
-      String(data.get("email")),
-      String(data.get("password")),
-    );
-    setBusy(false);
-    if (ok) router.replace(safeInternalPath(params.get("next")));
+    const email = String(data.get("email") ?? "")
+      .replace(/[\u200B-\u200D\u2060\uFEFF]/g, "")
+      .trim();
+    const password = String(data.get("password") ?? "");
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !password) {
+      setFormError("Enter a valid email address and password.");
+      return;
+    }
+    setFormError("");
+    setBusy(true);
+    try {
+      if (await login(email, password))
+        router.replace(safeInternalPath(params.get("next")));
+    } finally {
+      setBusy(false);
+    }
   }
   return (
     <main className="grid min-h-screen grid-cols-1 lg:grid-cols-[1fr_520px]">
@@ -64,7 +75,11 @@ function LoginForm() {
         </p>
       </section>
       <section className="grid place-items-center p-6">
-        <form onSubmit={submit} className="panel w-full max-w-md p-8">
+        <form
+          noValidate
+          onSubmit={submit}
+          className="panel w-full max-w-md p-8"
+        >
           <ShieldCheck className="mb-6" />
           <p className="text-xs font-black tracking-[.15em] text-muted-foreground">
             SECURE OPERATIONS ACCESS
@@ -93,15 +108,17 @@ function LoginForm() {
                 autoComplete="current-password"
               />
             </label>
-            {notice && (
+            {(formError || notice) && (
               <p
                 role="alert"
                 className="rounded-xl bg-[var(--danger-bg)] p-3 text-sm text-danger"
               >
-                {notice}
+                {formError || notice}
               </p>
             )}
-            <Button disabled={busy}>{busy ? "Signing in…" : "Sign in"}</Button>
+            <Button disabled={busy || !ready}>
+              {busy ? "Signing in…" : !ready ? "Restoring session…" : "Sign in"}
+            </Button>
           </div>
         </form>
       </section>

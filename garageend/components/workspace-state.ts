@@ -95,13 +95,24 @@ async function responseData<T>(response: Response): Promise<T> {
   if (!response.ok) throw new Error(payload?.error?.message || "The garage request could not be completed.");
   return payload.data as T;
 }
+async function fetchDuringAccess(path: string, init: RequestInit) {
+  const timeout = AbortSignal.timeout(25000);
+  const signal = init.signal ? AbortSignal.any([init.signal, timeout]) : timeout;
+  try {
+    return await fetch(base + path, { ...init, signal });
+  } catch (error) {
+    if (error instanceof DOMException && error.name === "TimeoutError")
+      throw new Error("PartsArc took too long to respond. Please try again.");
+    throw error;
+  }
+}
 function refresh(role: GarageRole) {
   const session = sessions[role];
   if (!session.refreshing) {
     session.refreshing = (async () => {
       const csrf = csrfCookie(role);
       if (!csrf) return false;
-      const response = await fetch(base + "/auth/refresh", {
+      const response = await fetchDuringAccess("/auth/refresh", {
         method: "POST", credentials: "include",
         headers: { "x-auth-client": authClient(role), "x-csrf-token": decodeURIComponent(csrf) },
       });
@@ -122,7 +133,10 @@ async function request(path: string, init: RequestInit = {}, role = currentRole(
   headers.set("x-auth-client", authClient(role));
   const send = () => {
     if (authenticated) headers.set("Authorization", "Bearer " + session.token);
-    return fetch(base + path, { ...init, headers, credentials: "include", cache: "no-store" });
+    const options: RequestInit = { ...init, headers, credentials: "include", cache: "no-store" };
+    if (path === "/garage/auth/login" || path === "/garage/workspace")
+      return fetchDuringAccess(path, options);
+    return fetch(base + path, options);
   };
   const response = await send();
   if (authenticated && response.status === 401 && await refresh(role)) return send();

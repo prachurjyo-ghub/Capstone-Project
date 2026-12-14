@@ -34,7 +34,8 @@ export function GarageLogin() {
     setBusy(true);
     setError("");
     try {
-      await login(String(fields.get("username")), String(fields.get("password")), role);
+      const username = String(fields.get("username")).replace(/[\u200B-\u200D\u2060\uFEFF]/g, "").trim();
+      await login(username, String(fields.get("password")), role);
       router.replace(destination(role));
     } catch (error) {
       setError(errorText(error));
@@ -93,6 +94,7 @@ export function GarageLogin() {
 export function GarageGate({ role, children }: { role: GarageRole; children: ReactNode }) {
   const [stage, setStage] = useState<"loading" | "ready" | "error">("loading");
   const [error, setError] = useState("");
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let current = true;
@@ -109,9 +111,9 @@ export function GarageGate({ role, children }: { role: GarageRole; children: Rea
     }
     void open();
     return () => { current = false; };
-  }, [role]);
+  }, [role, attempt]);
 
   if (stage === "ready") return children;
-  if (stage === "error") return <AccessCard><h1>Garage access</h1><p role="alert">{error}</p><a href="/login" className="button primary">Go to sign in</a></AccessCard>;
+  if (stage === "error") return <AccessCard><h1>Garage access</h1><p role="alert">{error}</p><button type="button" className="button secondary" onClick={() => { setStage("loading"); setAttempt((value) => value + 1); }}>Retry</button><a href="/login" className="button primary">Go to sign in</a></AccessCard>;
   return <AccessCard><p role="status">Opening workspace…</p></AccessCard>;
 }
