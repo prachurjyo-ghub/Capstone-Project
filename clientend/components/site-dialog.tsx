@@ -3,6 +3,7 @@
 import * as Dialog from "./ui/dialog";
 import * as Select from "./ui/select";
 import Image from "next/image";
+import { CatalogueImage } from "./catalogue-image";
 import Link from "next/link";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
@@ -786,17 +787,11 @@ function Detail({ id }: { id: string }) {
         {product.description ??
           "An active catalogue product with current eligible supplier availability."}
       </Dialog.Description>
-      <Image
+      <CatalogueImage
         className="mt-5 h-52 w-full rounded-lg object-cover"
-        src={
-          product.imagePath ??
-          product.category.imagePath ??
-          "/assets/workshop-poster.webp"
-        }
-        alt={`${product.name} catalogue photograph`}
+        product={product}
         width={960}
         height={416}
-        unoptimized
       />
       <div className="mt-5 divide-y divide-[var(--line)] border-y border-[var(--line)]">
         {[

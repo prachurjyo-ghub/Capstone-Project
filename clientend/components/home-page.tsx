@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import Image from "next/image";
+import { CatalogueImage } from "./catalogue-image";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import * as Tabs from "./ui/tabs";
 import {
@@ -546,12 +547,10 @@ function FeaturedRow({ product }: { product: CatalogueProduct }) {
         onClick={() => setDialog({ kind: "detail", productId: product.id })}
         aria-label={`View sourcing details for ${product.name}`}
       >
-        <Image
-          src={product.imagePath ?? "/assets/workshop-poster.webp"}
-          alt={`${product.name} catalogue photograph`}
+        <CatalogueImage
+          product={product}
           width={200}
           height={184}
-          unoptimized
           className="h-[92px] w-[100px] object-cover max-[700px]:w-[82px]"
         />
       </button>

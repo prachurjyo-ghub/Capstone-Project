@@ -2,7 +2,7 @@
 
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
-import Image from "next/image";
+import { CatalogueImage } from "./catalogue-image";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import * as Select from "./ui/select";
 import { FiArrowRight, FiCheck, FiChevronDown, FiSearch } from "react-icons/fi";
@@ -85,16 +85,10 @@ function ProductCard({ product }: { product: CatalogueProduct }) {
         className="relative h-[235px] overflow-hidden bg-[#102a48] text-left"
         aria-label={`View supplier offers for ${product.name}`}
       >
-        <Image
+        <CatalogueImage
           fill
           sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 33vw"
-          quality={82}
-          src={
-            product.imagePath ??
-            product.category.imagePath ??
-            "/assets/workshop-poster.webp"
-          }
-          alt={`${product.name} catalogue photograph`}
+          product={product}
           className="size-full object-cover transition duration-500 hover:scale-105"
         />
         <span className="absolute left-4 top-4 rounded-full bg-[var(--surface)] px-3 py-1 font-heading text-[11px] font-extrabold text-[var(--accent)]">

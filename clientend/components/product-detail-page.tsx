@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import Image from "next/image";
+import { CatalogueImage } from "./catalogue-image";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { FiArrowLeft, FiClock, FiPackage, FiShield } from "react-icons/fi";
 import {
@@ -284,19 +284,13 @@ export function ProductDetailPage({ id }: { id: string }) {
       </Link>
       <div className="mt-8 grid gap-9 lg:grid-cols-[minmax(0,1fr)_minmax(360px,.85fr)]">
         <div>
-          <Image
+          <CatalogueImage
             width={1200}
             height={900}
             sizes="(max-width: 1024px) 100vw, 58vw"
-            quality={82}
-            priority
+              priority
             className="aspect-[4/3] w-full rounded-2xl bg-[#102a48] object-cover"
-            src={
-              product.imagePath ??
-              product.category.imagePath ??
-              "/assets/workshop-poster.webp"
-            }
-            alt={`${product.name} catalogue photograph`}
+            product={product}
           />
           <div className="mt-6 rounded-xl bg-[var(--surface-soft)] p-5">
             <h2 className="font-heading text-lg font-extrabold">
