@@ -27,9 +27,19 @@ export function LoginForm() {
 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    const address = email.replace(/[\u200B-\u200D\u2060\uFEFF]/g, "").trim()
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(address)) {
+      setError("Enter a valid email address.")
+      return
+    }
+    if (!password) {
+      setError("Enter your password.")
+      return
+    }
+    setEmail(address)
     setBusy(true)
     setError("")
-    const result = await login(email.trim(), password)
+    const result = await login(address, password)
     setBusy(false)
     if (result) setError(result)
     else router.replace("/dashboard")
@@ -47,7 +57,7 @@ export function LoginForm() {
       <p className="mt-3 text-sm leading-6 text-muted-text">
         Sign in with your supplier credentials. Contact PartsArc Operations if you need a password reset.
       </p>
-      <form onSubmit={submit} className="mt-7 space-y-4">
+      <form noValidate onSubmit={submit} className="mt-7 space-y-4">
         <label className="block text-xs font-bold">
           Email address
           <input
