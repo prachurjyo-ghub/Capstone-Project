@@ -1,5 +1,7 @@
 # Part 2 local verification
 
+> Archived November 2026 verification notes. The draft and pending approval statuses below describe intermediate checkpoints. See the [project journal](../../Journal.md) for the later merge and acceptance record.
+
 Verified on 25 November 2026 (Asia/Dhaka) from `feature/part-2-operations`.
 
 ## Integrated source

@@ -1,6 +1,18 @@
 # PartsArc
 
-PartsArc connects automotive-parts sourcing, supplier commerce, operations, garage inspections, and customer reports. The project has four Next.js interfaces, one Express API, one PostgreSQL database, and a private Python service for real vehicle-image inference.
+PartsArc is a university capstone for sourcing automotive parts and managing garage inspections. Customers can find parts or submit sourcing requests, suppliers can respond with offers, and Operations can oversee orders and fulfillment. Garage owners and mechanics can manage walk-ins and registered-customer jobs, record inspection evidence, and share reports with customers.
+
+## Project status
+
+| Milestone | Contribution | Outcome on `main` |
+| --- | --- | --- |
+| Part 1 | Prachurjyo | Set up the shared API and local services, imported the customer storefront, and documented onboarding. Merged on 24 November 2026. |
+| Part 2 | Fardin | Integrated the supplier and admin portals, validated workflows, and fixed mobile and request-navigation issues. Prachurjyo merged the integration on 25 November 2026. |
+| Garage workflow | Prachurjyo | Integrated garage discovery, owner and mechanic workspaces, private evidence, and customer handover on 25–26 November. |
+| AI inspection and submission | Fardin | Added local damage, part, and tyre inference, organized the app directories, and revised the report diagrams on 2 December. |
+| Garage and commerce follow-up | Prachurjyo | Added walk-in intake, Gemini-assisted repair evidence, revised offers and delivery, and updated garage discovery and supplier login on 13–14 December. |
+
+The [project journal](Journal.md) records the commit breakdown, GitHub merge and push evidence, historical verification, and remaining work as of 14 December 2026.
 
 ## Project structure
 
@@ -14,7 +26,13 @@ PartsArc connects automotive-parts sourcing, supplier commerce, operations, gara
 | `aiservice/` | Python package in `src/partsarc_ai/`, with separate `scripts/`, `tests/`, and attributed demo assets |
 | `docs/` | Architecture and workflow documentation |
 
-The top-level application folders are named by their role so each portal and service is easy to find.
+## Documentation
+
+- Garage workflows and private evidence. [Garage inspection](docs/garage-inspection.md)
+- Local ONNX inspection and the Gemini mechanic assistant. [AI vehicle inspection](docs/AI_VEHICLE_INSPECTION.md) · [AI Mechanic Assistant](docs/AI_MECHANIC_ASSISTANT.md)
+- API setup, database and commerce. [Backend guide](backend/README.md) · [OpenAPI specification](backend/openapi.yaml)
+- CA2 and CA3 submission. [Software engineering report](output/pdf/Software_Engineering_CA2_CA3_Documentation.pdf)
+- November integration records. [Part 2 handoff](docs/archive/part-2-handoff.md) · [Part 2 verification](docs/archive/part-2-verification.md)
 
 ## Requirements
 
@@ -45,7 +63,7 @@ Run these commands from `backend`:
 ```sh
 npm run db:migrate
 npm run db:generate
-AI_INSPECTION_ENABLED=true npm run dev
+npm run dev
 ```
 
 In a second terminal, also from `backend`, run `npm run worker:dev`. Verify the API, database, Redis and worker at `http://localhost:4000/api/v1/health/readiness`.
@@ -72,7 +90,7 @@ PYTHONPATH=src .venv/bin/python scripts/download_models.py damage parts tyres
 PYTHONPATH=src .venv/bin/uvicorn partsarc_ai.api:app --host 127.0.0.1 --port 8001
 ```
 
-The backend reaches FastAPI through `AI_SERVICE_URL=http://127.0.0.1:8001`. Model weights stay in the ignored `.local/ai-models` cache. See the [AI vehicle inspection guide](docs/AI_VEHICLE_INSPECTION.md) for model attribution, tests, report review, and deployment boundaries.
+Set `AI_INSPECTION_ENABLED=true` and `AI_SERVICE_URL=http://127.0.0.1:8001` in `backend/.env`, then restart the API. Model weights stay in the ignored `.local/ai-models` cache. See the [AI vehicle inspection guide](docs/AI_VEHICLE_INSPECTION.md) for model attribution, tests, report review, and deployment boundaries.
 
 ## Accounts and assets
 
