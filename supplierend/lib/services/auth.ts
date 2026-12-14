@@ -420,3 +420,19 @@ export function acceptInvitation(input: {
     body: JSON.stringify(input),
   });
 }
+export function errorMessage(error: unknown): string {
+  if (error instanceof ApiError) {
+    if (error.code === "ACCOUNT_RESTRICTED")
+      return "This account is suspended or disabled. Contact PartsArc operations.";
+    if (error.code === "FORBIDDEN")
+      return "This account cannot access the supplier portal.";
+    if (error.code === "INVALID_SUPPLIER_INVITATION")
+      return "This invitation is invalid, expired, used, or revoked.";
+    if (error.code === "SUPPLIER_SUBSCRIPTION_REQUIRED")
+      return "This supplier subscription is expired or inactive. Contact PartsArc operations to renew access.";
+    if (error.code === "SUPPLIER_BUSINESS_SUSPENDED")
+      return "This supplier business is suspended. Contact PartsArc operations for review.";
+    return error.message;
+  }
+  return "Something went wrong. Please try again.";
+}
