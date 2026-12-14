@@ -35,6 +35,10 @@ if (parsed.hostname.includes("-pooler")) {
   process.exit(2);
 }
 
+if (parsed.hostname.endsWith(".neon.tech") && !parsed.searchParams.has("connect_timeout")) {
+  parsed.searchParams.set("connect_timeout", "20");
+}
+
 const backendRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const prismaCli = path.join(backendRoot, "node_modules/prisma/build/index.js");
 const schema = path.join(backendRoot, "prisma/schema.prisma");
@@ -43,7 +47,7 @@ const child = spawn(
   [prismaCli, "migrate", command, "--schema", schema],
   {
     stdio: "inherit",
-    env: { ...process.env, DATABASE_URL: directUrl },
+    env: { ...process.env, DATABASE_URL: parsed.href },
   },
 );
 child.on("error", (error) => {
