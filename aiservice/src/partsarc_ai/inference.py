@@ -59,9 +59,15 @@ def load_model(name: str) -> LoadedModel:
         path = MODEL_DIR / MODEL_FILES[name]
         if not path.is_file():
             raise FileNotFoundError(f"{name} model is not installed")
+        # Keep only the most recently used session on the CPU service.
+        _sessions.clear()
         options = ort.SessionOptions()
-        options.intra_op_num_threads = max(1, min(4, os.cpu_count() or 1))
+        options.intra_op_num_threads = 1
         options.inter_op_num_threads = 1
+        options.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_BASIC
+        options.enable_cpu_mem_arena = False
+        options.enable_mem_pattern = False
+        options.add_session_config_entry("session.disable_prepacking", "1")
         session = ort.InferenceSession(str(path), sess_options=options, providers=["CPUExecutionProvider"])
         meta = session.get_modelmeta().custom_metadata_map
         raw_names = ast.literal_eval(meta["names"])

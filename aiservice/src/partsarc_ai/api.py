@@ -12,7 +12,7 @@ from .inference import inspect, model_status
 
 
 app = FastAPI(title="PartsArc Vehicle Inspection", version="0.1.0", docs_url=None, redoc_url=None)
-_inference_slots = BoundedSemaphore(2)
+_inference_slots = BoundedSemaphore(1)
 
 
 def _authorize(token: str | None) -> None:
