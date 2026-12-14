@@ -1,5 +1,7 @@
 # Part 2 handoff for Fardin
 
+> Archived November 2026 handoff. The paths and branch instructions describe the original assignment. See the [current setup](../../README.md) and [merge record](../../Journal.md).
+
 The [Capstone Project](https://github.com/prachurjyo-ghub/Capstone-Project) is the university submission. The [Part 2 source branch](https://github.com/prachurjyo-ghub/for-Fardin/tree/feature/supplier-admin-portals) contains the prepared supplier portal (`S_db`) and admin workspace (`A_db`).
 
 ## Assignment
