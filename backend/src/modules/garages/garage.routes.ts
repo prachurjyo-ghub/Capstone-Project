@@ -311,13 +311,19 @@ export function createGarageRoutes(database: PrismaClient, env: Env, auth: AuthS
     try {
       const response = await fetch(new URL("/models", env.AI_SERVICE_URL), {
         headers: env.AI_SERVICE_TOKEN ? { "x-ai-service-token": env.AI_SERVICE_TOKEN } : undefined,
-        signal: AbortSignal.timeout(4000),
+        // A sleeping inspection service can take over a minute to start. Leave time for the portal proxy.
+        signal: AbortSignal.timeout(Math.min(env.AI_SERVICE_TIMEOUT_MS, 90_000)),
       });
+      if (response.status === 401 || response.status === 403)
+        return successful(res, req, { enabled: true, models: [], warning: "The AI service rejected the backend credentials." });
       if (!response.ok) throw new Error("AI service unavailable");
       const body = await response.json() as { models?: unknown };
       successful(res, req, { enabled: true, models: body.models ?? [] });
-    } catch {
-      successful(res, req, { enabled: true, models: [], warning: "AI service is unavailable" });
+    } catch (error) {
+      const warning = error instanceof Error && error.name === "TimeoutError"
+        ? "The AI service is taking too long to start. Reopen the job to try again."
+        : "AI service is unavailable";
+      successful(res, req, { enabled: true, models: [], warning });
     }
   });
   router.put("/garage/profile", authenticate, garageOnly, async (req, res) => {
