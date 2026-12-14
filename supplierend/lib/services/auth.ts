@@ -165,19 +165,23 @@ async function parseResponse<T>(response: Response): Promise<T> {
 }
 
 async function fetchWithRecovery(url: string, init: RequestInit) {
-  const response = await fetch(url, init);
-  if (
-    ![429, 502, 503, 504].includes(response.status) ||
-    !response.headers.has("x-render-routing")
-  )
-    return response;
-  for (const delay of [1500, 3000, 5000, 8000, 8000]) {
+  const timeout = AbortSignal.timeout(25000);
+  const signal = init.signal ? AbortSignal.any([init.signal, timeout]) : timeout;
+  const options = { ...init, signal };
+  const response = await fetch(url, options);
+  const proxyUnavailable =
+    [502, 503, 504].includes(response.status) &&
+    !response.headers.get("content-type")?.includes("application/json");
+  if (!proxyUnavailable) return response;
+  for (const delay of [1500, 3000, 5000]) {
     await new Promise((resolve) => setTimeout(resolve, delay));
+    signal.throwIfAborted();
     const health = await fetch(`${API_BASE}/health`, {
       headers: { accept: "application/json", "x-auth-client": AUTH_CLIENT },
       credentials: "include",
+      signal: AbortSignal.any([signal, AbortSignal.timeout(2500)]),
     }).catch(() => null);
-    if (health?.ok) return fetch(url, init);
+    if (health?.ok) return fetch(url, options);
   }
   return response;
 }
@@ -200,7 +204,16 @@ async function rawRequest<T>(
       headers,
       credentials: "include",
     });
-  } catch {
+  } catch (error) {
+    if (error instanceof DOMException && error.name === "TimeoutError")
+      throw new ApiError(
+        "PartsArc took too long to respond. It may be waking up. Please try again.",
+        "REQUEST_TIMEOUT",
+        0,
+        [],
+        undefined,
+        "network",
+      );
     throw new ApiError(
       "Unable to reach PartsArc. Check your connection and try again.",
       "NETWORK_ERROR",
@@ -254,7 +267,7 @@ async function withFallbackLock<T>(operation: () => Promise<T>): Promise<T> {
 
 async function withRefreshLock<T>(operation: () => Promise<T>): Promise<T> {
   if (typeof navigator !== "undefined" && navigator.locks) {
-    return navigator.locks.request(LOCK_NAME, operation);
+    return navigator.locks.request(LOCK_NAME, { signal: AbortSignal.timeout(6000) }, operation);
   }
   return withFallbackLock(operation);
 }
@@ -302,6 +315,8 @@ export async function refreshSession(): Promise<AuthSession | null> {
 }
 
 export function restoreSession() {
+  if (session) return Promise.resolve(session);
+  if (!readCookie(CSRF_COOKIE)) return Promise.resolve(null);
   return refreshSession();
 }
 
@@ -404,34 +419,4 @@ export function acceptInvitation(input: {
     method: "POST",
     body: JSON.stringify(input),
   });
-}
-
-export function verifySupplierAccess(businessId: string) {
-  return apiRequest<{
-    granted: true;
-    supplierAccess: {
-      membershipId: string;
-      businessId: string;
-      businessStatus: SupplierBusinessStatus;
-    };
-  }>("/auth/access/supplier", {
-    headers: { "x-business-id": businessId },
-  });
-}
-
-export function errorMessage(error: unknown): string {
-  if (error instanceof ApiError) {
-    if (error.code === "ACCOUNT_RESTRICTED")
-      return "This account is suspended or disabled. Contact PartsArc operations.";
-    if (error.code === "FORBIDDEN")
-      return "This account cannot access the supplier portal.";
-    if (error.code === "INVALID_SUPPLIER_INVITATION")
-      return "This invitation is invalid, expired, used, or revoked.";
-    if (error.code === "SUPPLIER_SUBSCRIPTION_REQUIRED")
-      return "This supplier subscription is expired or inactive. Contact PartsArc operations to renew access.";
-    if (error.code === "SUPPLIER_BUSINESS_SUSPENDED")
-      return "This supplier business is suspended. Contact PartsArc operations for review.";
-    return error.message;
-  }
-  return "Something went wrong. Please try again.";
 }

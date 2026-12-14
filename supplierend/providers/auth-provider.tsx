@@ -8,7 +8,6 @@ import {
   rejectCurrentSession,
   restoreSession,
   subscribeToSession,
-  verifySupplierAccess,
   type SafeAccount,
   type SupplierMembership,
 } from "@/lib/services/auth";
@@ -51,12 +50,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setAccount(next);
     setMembership(selected);
     setNotice("");
-    if (
-      selected?.isActive &&
-      selected.business.status === "ACTIVE"
-    ) {
-      await verifySupplierAccess(selected.business.id);
-    }
     return true;
   }
 

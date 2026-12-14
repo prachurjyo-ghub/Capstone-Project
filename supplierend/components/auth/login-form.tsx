@@ -39,10 +39,13 @@ export function LoginForm() {
     setEmail(address)
     setBusy(true)
     setError("")
-    const result = await login(address, password)
-    setBusy(false)
-    if (result) setError(result)
-    else router.replace("/dashboard")
+    try {
+      const result = await login(address, password)
+      if (result) setError(result)
+      else router.replace("/dashboard")
+    } finally {
+      setBusy(false)
+    }
   }
 
   return (
@@ -111,7 +114,7 @@ export function LoginForm() {
           className="w-full"
           disabled={busy || !ready}
         >
-          {busy || !ready ? "Checking access…" : "Sign in"}
+          {busy ? "Signing in…" : !ready ? "Restoring session…" : "Sign in"}
         </PortalButton>
       </form>
       <p className="mt-6 text-center text-xs text-muted-text">
